@@ -5,6 +5,7 @@
 ![License](https://img.shields.io/badge/license-MIT-green.svg)
 ![Build](https://img.shields.io/badge/build-CMake%20%2B%20Presets-064F8C.svg)
 [![CI](https://github.com/Blacklotus89898/InHouseROS/actions/workflows/ci.yml/badge.svg)](https://github.com/Blacklotus89898/InHouseROS/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/Blacklotus89898/InHouseROS)](https://github.com/Blacklotus89898/InHouseROS/releases)
 
 **A high-performance, lightweight robotics middleware and algorithm library — a ground-up
 alternative to ROS with minimal dependencies and a clean, modern C++20 codebase.**

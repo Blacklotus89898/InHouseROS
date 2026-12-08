@@ -1,0 +1,10 @@
+version: 2
+# Monthly, grouped: one PR per ecosystem keeps the noise down.
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    groups:
+      github-actions:
+        patterns: ["*"]
