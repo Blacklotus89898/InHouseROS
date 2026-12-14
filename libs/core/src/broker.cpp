@@ -11,7 +11,7 @@ Broker& Broker::instance() {
 Broker::Token Broker::subscribe(const std::string& topic, Callback cb) {
   std::lock_guard<std::mutex> lock(mutex_);
   const Token token = next_token_++;
-  subscribers_[topic].push_back(Subscription{token, std::move(cb)});
+  subscribers_[topic].push_back(std::make_shared<Subscription>(token, std::move(cb)));
   return token;
 }
 
@@ -25,7 +25,13 @@ void Broker::unsubscribe(const std::string& topic, Token token) {
     return;
   }
   auto& subs = topic_it->second;
-  std::erase_if(subs, [token](const Subscription& s) { return s.id == token; });
+  std::erase_if(subs, [token](const SubscriptionPtr& s) {
+    if (s->id != token) {
+      return false;
+    }
+    s->alive.store(false, std::memory_order_release); // cancels queued tasks
+    return true;
+  });
   if (subs.empty()) {
     subscribers_.erase(topic_it);
   }
@@ -41,23 +47,25 @@ void Broker::publish(const std::string& topic, MessagePtr msg) {
     return;
   }
   for (const auto& sub : it->second) {
-    Callback cb = sub.cb; // copy under lock: target may unsubscribe() in-place
-    queue_.push_back([cb = std::move(cb), msg] { cb(msg); });
+    queue_.push_back(Task{sub, msg}); // shared entry: no callback copy
     if (queue_.size() > max_pending_) {
-      queue_.erase(queue_.begin()); // drop oldest: never block the publisher
+      queue_.pop_front(); // drop oldest: never block the publisher
       ++dropped_;
     }
   }
 }
 
 void Broker::spinOnce() {
-  std::vector<std::function<void()>> local;
+  std::deque<Task> local;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     local.swap(queue_);
   }
-  for (auto& task : local) {
-    task();
+  for (const Task& task : local) {
+    // Checked per task: an earlier callback may have unsubscribed this one.
+    if (task.sub->alive.load(std::memory_order_acquire)) {
+      task.sub->cb(task.msg);
+    }
   }
 }
 

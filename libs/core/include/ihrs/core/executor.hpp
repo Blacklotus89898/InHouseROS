@@ -77,6 +77,8 @@ private:
     std::atomic<bool> running_{true};
     std::vector<Node*> nodes_;
     std::vector<Timer> timers_;
+    std::vector<Timer> pending_timers_; // added while runTimers() iterates
+    bool in_run_timers_ = false;
     TimerId next_timer_id_ = 1;
     std::mutex mutex_;
     std::condition_variable cv_;
