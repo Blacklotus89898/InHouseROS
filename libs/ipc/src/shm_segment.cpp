@@ -65,6 +65,13 @@ ShmSegment::ShmSegment(std::string name, std::size_t size, Mode mode,
             throw std::runtime_error("shared memory segment '" + name_ +
                                      "' is owned by another user; refusing to attach");
         }
+        // Group/other access (e.g. a stale 0666 segment from an older build)
+        // means another user may already have it mapped: refuse, don't chmod.
+        if ((owner.st_mode & 077) != 0) {
+            release();
+            throw std::runtime_error("shared memory segment '" + name_ +
+                                     "' is accessible by other users; unlink it and retry");
+        }
         // The creator may not have called ftruncate() yet: wait for it,
         // then map whatever size it chose.
         const std::size_t needed = min_attach_size != 0 ? min_attach_size : size_;

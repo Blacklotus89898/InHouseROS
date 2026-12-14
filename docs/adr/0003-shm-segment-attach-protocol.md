@@ -33,7 +33,9 @@ the unlink. Attach protocol:
 
 Segments are created with mode `0600`, and attaching to a segment whose owner
 is not the effective user is refused: a name squatted by another local user
-would otherwise make us lock a mutex in memory they control.
+would otherwise make us lock a mutex in memory they control. A segment with any
+group/other permission bit (e.g. a stale `0666` segment from an older build) is
+also refused rather than `chmod`-ed: another user may already have it mapped.
 
 `detail::GenericLayout<T>` is the single layout definition shared by the generic
 publisher and subscriber, with a `static_assert` that `std::atomic<bool>` is

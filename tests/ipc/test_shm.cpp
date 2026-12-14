@@ -1,5 +1,6 @@
 #include <ihrs/ipc/generic_shm_publisher.hpp>
 #include <ihrs/ipc/generic_shm_subscriber.hpp>
+#include <ihrs/ipc/detail/shm_segment.hpp>
 
 #include <gtest/gtest.h>
 #include <atomic>
@@ -129,8 +130,11 @@ namespace {
 /// Creates a raw segment the way a crashed/slow creator would leave it.
 class RawSegment {
 public:
-  RawSegment(const std::string& name, off_t size) : name_(name) {
-    fd_ = ::shm_open(name.c_str(), O_CREAT | O_EXCL | O_RDWR, 0666);
+  RawSegment(const std::string& name, off_t size, mode_t mode = 0600) : name_(name) {
+    fd_ = ::shm_open(name.c_str(), O_CREAT | O_EXCL | O_RDWR, mode);
+    if (fd_ != -1) {
+      (void)::fchmod(fd_, mode); // exact mode, independent of the umask
+    }
     if (fd_ != -1 && size > 0) {
       (void)::ftruncate(fd_, size); // zero-filled: "initialized" stays false
     }
@@ -222,6 +226,25 @@ TEST(GenericShmTest, SegmentIsCreatedOwnerOnly) {
   ::close(fd);
   EXPECT_EQ(st.st_mode & 0777, 0600u);
   EXPECT_EQ(st.st_uid, ::geteuid());
+}
+
+// Regression: a segment with group/other access (e.g. left by an older
+// build that created 0666 segments) may already be mapped by another user,
+// so the owner check alone is not enough: refuse it.
+TEST(GenericShmTest, RefusesSegmentAccessibleByOthers) {
+  using ihrs::ipc::detail::ShmSegment;
+  const auto tight = unique_name("tight");
+  RawSegment ok(tight, 4096, 0600);
+  ASSERT_TRUE(ok.ok());
+  EXPECT_NO_THROW(ShmSegment(tight, 4096, ShmSegment::Mode::Attach,
+                             std::chrono::milliseconds(100)));
+
+  const auto loose = unique_name("loose");
+  RawSegment raw(loose, 4096, 0666);
+  ASSERT_TRUE(raw.ok());
+  EXPECT_THROW(ShmSegment(loose, 4096, ShmSegment::Mode::Attach,
+                          std::chrono::milliseconds(100)),
+               std::runtime_error);
 }
 
 // Peers may size a segment differently (e.g. "+256" vs exact layout): an
