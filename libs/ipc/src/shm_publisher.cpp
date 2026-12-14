@@ -25,7 +25,9 @@ SharedMemoryPublisher::SharedMemoryPublisher(std::string shm_name, std::size_t s
                                              int rate)
     : segment_(std::make_unique<detail::ShmSegment>(std::move(shm_name),
                                                     detail::string_segment_size(size),
-                                                    detail::ShmSegment::Mode::CreateOrAttach)),
+                                                    detail::ShmSegment::Mode::CreateOrAttach,
+                                                    detail::kDefaultAttachTimeout,
+                                                    sizeof(detail::StringLayout))),
       callback_(std::move(cb)),
       rate_(rate > 0 ? rate : 1) {
     initMutexIfCreator();

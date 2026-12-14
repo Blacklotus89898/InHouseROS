@@ -31,14 +31,16 @@ bool wait_until(const std::function<bool()>& ready, std::chrono::milliseconds ti
 }
 
 ShmSegment::ShmSegment(std::string name, std::size_t size, Mode mode,
-                       std::chrono::milliseconds timeout)
+                       std::chrono::milliseconds timeout, std::size_t min_attach_size)
     : name_(std::move(name)), size_(size) {
     if (size_ == 0) {
         throw std::invalid_argument("shared memory segment size must be > 0");
     }
 
     if (mode == Mode::CreateOrAttach) {
-        fd_ = ::shm_open(name_.c_str(), O_CREAT | O_EXCL | O_RDWR, 0666);
+        // Owner-only: other local users must not read samples or corrupt
+        // the process-shared mutex.
+        fd_ = ::shm_open(name_.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
         if (fd_ >= 0) {
             is_creator_ = true;
             if (::ftruncate(fd_, static_cast<off_t>(size_)) != 0) {
@@ -51,15 +53,29 @@ ShmSegment::ShmSegment(std::string name, std::size_t size, Mode mode,
         }
     }
     if (fd_ < 0) {
-        fd_ = ::shm_open(name_.c_str(), O_RDWR, 0666);
+        fd_ = ::shm_open(name_.c_str(), O_RDWR, 0);
         if (fd_ < 0) {
             throw sys_error("shm_open failed for", name_);
         }
-        // The creator may not have called ftruncate() yet: wait for it.
+        // Refuse a segment another user created (or squatted) under our name:
+        // we would otherwise lock a mutex living in memory they control.
+        struct stat owner {};
+        if (::fstat(fd_, &owner) != 0 || owner.st_uid != ::geteuid()) {
+            release();
+            throw std::runtime_error("shared memory segment '" + name_ +
+                                     "' is owned by another user; refusing to attach");
+        }
+        // The creator may not have called ftruncate() yet: wait for it,
+        // then map whatever size it chose.
+        const std::size_t needed = min_attach_size != 0 ? min_attach_size : size_;
         const bool sized = wait_until(
-            [this] {
+            [this, needed] {
                 struct stat st {};
-                return ::fstat(fd_, &st) == 0 && static_cast<std::size_t>(st.st_size) >= size_;
+                if (::fstat(fd_, &st) != 0 || static_cast<std::size_t>(st.st_size) < needed) {
+                    return false;
+                }
+                size_ = static_cast<std::size_t>(st.st_size);
+                return true;
             },
             timeout);
         if (!sized) {

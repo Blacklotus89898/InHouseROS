@@ -10,6 +10,7 @@
 #include <cerrno>
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 using namespace ihrs::ipc;
@@ -206,4 +207,30 @@ TEST(GenericShmTest, PublisherOwnsNameAndUnlinksOnDestruction) {
   errno = 0;
   EXPECT_EQ(::shm_open(name.c_str(), O_RDWR, 0666), -1);
   EXPECT_EQ(errno, ENOENT);
+}
+
+// Segments are private to the creating user: other local users must not be
+// able to read samples or tamper with the shared mutex.
+TEST(GenericShmTest, SegmentIsCreatedOwnerOnly) {
+  const auto name = unique_name("perm");
+  GenericSHMPublisher<Payload> pub(name, sizeof(Payload) + 256, [](int) { return Payload{}; });
+
+  const int fd = ::shm_open(name.c_str(), O_RDONLY, 0);
+  ASSERT_NE(fd, -1);
+  struct stat st {};
+  ASSERT_EQ(::fstat(fd, &st), 0);
+  ::close(fd);
+  EXPECT_EQ(st.st_mode & 0777, 0600u);
+  EXPECT_EQ(st.st_uid, ::geteuid());
+}
+
+// Peers may size a segment differently (e.g. "+256" vs exact layout): an
+// attacher only needs the layout to fit and maps the creator's real size.
+TEST(GenericShmTest, AttachesToSegmentSizedDifferentlyByCreator) {
+  const auto name = unique_name("sizes");
+  GenericSHMPublisher<Payload> pub(name, sizeof(ihrs::ipc::detail::GenericLayout<Payload>),
+                                   [](int) { return Payload{7, 1.0}; });
+  EXPECT_NO_THROW(GenericSHMSubscriber<Payload>(name, sizeof(Payload) + 4096,
+                                                [](const Payload&) {}, 10,
+                                                std::chrono::milliseconds(100)));
 }

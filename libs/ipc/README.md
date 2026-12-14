@@ -36,7 +36,11 @@ flowchart LR
   endless spin on a dead creator.
 - Generic endpoints reject a `shm_size` smaller than the segment layout
   (`std::invalid_argument`); pass `sizeof(ihrs::ipc::detail::GenericLayout<T>)`
-  or more. The legacy string endpoints round the size up to their fixed layout.
+  or more. Only the creator's size matters: attachers need the layout to fit
+  and map whatever size the creator chose. The legacy string endpoints round
+  the size up to their fixed layout.
+- Segments are owner-only (`0600`); attaching to a segment owned by another
+  user is refused.
 - Endpoints own their segment name (`std::string`) and are not copyable.
 - `run()` blocks until `stop()`, which is async-signal-safe: call it from your
   own `SIGINT` handler. (The legacy string endpoints still install

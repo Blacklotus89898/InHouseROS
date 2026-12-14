@@ -31,6 +31,10 @@ the unlink. Attach protocol:
    `mmap` → poll `initialized` (acquire). Both waits are bounded by a timeout
    (default 2 s) and throw `std::runtime_error` when it expires.
 
+Segments are created with mode `0600`, and attaching to a segment whose owner
+is not the effective user is refused: a name squatted by another local user
+would otherwise make us lock a mutex in memory they control.
+
 `detail::GenericLayout<T>` is the single layout definition shared by the generic
 publisher and subscriber, with a `static_assert` that `std::atomic<bool>` is
 lock-free (required for a flag in shared memory).
@@ -46,5 +50,7 @@ lock-free (required for a flag in shared memory).
 
 - No SIGBUS or endless spin; every failure is an exception with a clear message.
 - Endpoints are rule-of-zero for users and cannot be copied.
+- Processes of different users can no longer share a segment. Cross-user
+  setups would need an explicit, configurable group mode.
 - Still no magic/version/type hash in the segment: both sides must agree on `T`.
   This is planned for SHM v2 (Stage 3).

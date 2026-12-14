@@ -30,7 +30,8 @@ public:
     GenericSHMPublisher(std::string shm_name, std::size_t shm_size, Callback cb, int rate = 10,
                         std::chrono::milliseconds attach_timeout = detail::kDefaultAttachTimeout)
         : segment_(std::move(shm_name), detail::checked_layout_size<T>(shm_size),
-                   detail::ShmSegment::Mode::CreateOrAttach, attach_timeout),
+                   detail::ShmSegment::Mode::CreateOrAttach, attach_timeout,
+                   sizeof(detail::GenericLayout<T>)), // peers may size it larger
           callback_(std::move(cb)),
           rate_(rate > 0 ? rate : 1) {
         if (segment_.is_creator()) {
