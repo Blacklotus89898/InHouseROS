@@ -13,7 +13,8 @@ namespace ihrs::transport {
 /// run() accepts one connection, then streams every received segment to
 /// the callback until the peer disconnects or stop() is called. run()
 /// must be called from a dedicated thread; stop() (from any thread)
-/// unblocks accept()/recv() and makes run() return promptly.
+/// unblocks accept()/recv() and makes run() return promptly. Join the
+/// run() thread before destroying the receiver.
 class TCPReceiver {
 public:
     using Callback = std::function<void(const std::string&)>;
@@ -39,8 +40,11 @@ private:
     /// Closes all sockets; safe to call repeatedly.
     void close();
 
-    int listen_sock_;
-    int client_sock_;
+    // Atomic: run() publishes the accepted socket while stop() may read it
+    // from another thread. Sockets are only closed by the destructor (after
+    // run() has returned), so stop() never shuts down a reused fd number.
+    std::atomic<int> listen_sock_{-1};
+    std::atomic<int> client_sock_{-1};
     int port_;
     sockaddr_in addr_{};
     Callback callback_;

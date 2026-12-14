@@ -1,5 +1,7 @@
 #include "ihrs/core/executor.hpp"
 
+#include <algorithm>
+
 namespace ihrs::core {
 
 void Executor::addNode(Node* node) {
@@ -12,39 +14,51 @@ void Executor::addNode(Node* node) {
 
 Executor::TimerId Executor::addTimer(std::chrono::duration<double> period, TimerCallback cb) {
     const auto ticks = std::chrono::duration_cast<std::chrono::steady_clock::duration>(period);
+    std::lock_guard<std::mutex> lock(timers_mutex_);
     const TimerId id = next_timer_id_++;
-    Timer timer{id, ticks, std::chrono::steady_clock::now() + ticks, std::move(cb), false};
-    // While runTimers() iterates timers_, appending would invalidate it:
-    // stage the timer and merge it after the loop.
-    (in_run_timers_ ? pending_timers_ : timers_).push_back(std::move(timer));
+    timers_.push_back(
+        Timer{id, ticks, std::chrono::steady_clock::now() + ticks, std::move(cb), false});
     return id;
 }
 
 void Executor::cancelTimer(TimerId id) {
-    for (auto* list : {&timers_, &pending_timers_}) {
-        for (Timer& t : *list) {
-            if (t.id == id) {
-                t.cancelled = true; // compacted at the end of the cycle that runs it
-                return;
-            }
+    std::lock_guard<std::mutex> lock(timers_mutex_);
+    for (Timer& t : timers_) {
+        if (t.id == id) {
+            t.cancelled = true; // compacted at the end of the next runTimers()
+            return;
         }
     }
 }
 
 void Executor::runTimers(const std::chrono::steady_clock::time_point& now) {
-    in_run_timers_ = true;
-    for (std::size_t i = 0; i < timers_.size(); ++i) {
-        Timer& t = timers_[i];
-        if (!t.cancelled && now >= t.next) {
-            t.next = now + t.period; // at most one fire per cycle
-            t.cb();
+    // Callbacks run without the lock held, so they may add/cancel timers
+    // (and other threads may too) without invalidating any iteration.
+    std::vector<TimerId> due;
+    {
+        std::lock_guard<std::mutex> lock(timers_mutex_);
+        for (Timer& t : timers_) {
+            if (!t.cancelled && now >= t.next) {
+                t.next = now + t.period; // at most one fire per cycle
+                due.push_back(t.id);
+            }
         }
     }
-    in_run_timers_ = false;
-    for (Timer& t : pending_timers_) {
-        timers_.push_back(std::move(t));
+    for (const TimerId id : due) {
+        TimerCallback cb;
+        {
+            std::lock_guard<std::mutex> lock(timers_mutex_);
+            const auto it = std::find_if(timers_.begin(), timers_.end(),
+                                         [id](const Timer& t) { return t.id == id; });
+            if (it != timers_.end() && !it->cancelled) {
+                cb = it->cb; // an earlier callback this cycle may have cancelled it
+            }
+        }
+        if (cb) {
+            cb();
+        }
     }
-    pending_timers_.clear();
+    std::lock_guard<std::mutex> lock(timers_mutex_);
     std::erase_if(timers_, [](const Timer& t) { return t.cancelled; });
 }
 

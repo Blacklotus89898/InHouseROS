@@ -26,8 +26,9 @@ namespace ihrs::core {
 ///
 /// Threading model (single-threaded, ROS 1-like): timers and node
 /// callbacks all run on the spin() thread and never race each other.
-/// addTimer()/cancelTimer() must therefore be called before spin() starts
-/// or from inside a timer/node callback — never from another thread.
+/// addTimer()/cancelTimer() are thread-safe: call them before spin(), from
+/// inside a callback, or from another thread. A timer cancelled from
+/// another thread may still fire once if its callback was already running.
 class Executor {
 public:
     using TimerCallback = std::function<void()>;
@@ -76,9 +77,8 @@ private:
     Broker& broker_;
     std::atomic<bool> running_{true};
     std::vector<Node*> nodes_;
+    std::mutex timers_mutex_; // guards timers_ and next_timer_id_
     std::vector<Timer> timers_;
-    std::vector<Timer> pending_timers_; // added while runTimers() iterates
-    bool in_run_timers_ = false;
     TimerId next_timer_id_ = 1;
     std::mutex mutex_;
     std::condition_variable cv_;
