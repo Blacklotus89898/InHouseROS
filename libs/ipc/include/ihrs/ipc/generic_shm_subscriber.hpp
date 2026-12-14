@@ -1,116 +1,85 @@
 #pragma once
 
-#include <functional>
-#include <string>
-#include <iostream>
 #include <atomic>
-#include <pthread.h>
-
-#include "ihrs/ipc/detail/robust_mutex.hpp"
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <unistd.h>
+#include <chrono>
+#include <cstddef>
 #include <cstring>
+#include <functional>
 #include <stdexcept>
+#include <string>
+#include <thread>
+
+#include "ihrs/ipc/detail/generic_layout.hpp"
+#include "ihrs/ipc/detail/robust_mutex.hpp"
+#include "ihrs/ipc/detail/shm_segment.hpp"
 
 namespace ihrs::ipc {
 
-template<typename T>
+/// Polls the latest T from a shared-memory segment created by a
+/// GenericSHMPublisher<T> and passes each sample to a callback (latest-value
+/// semantics: duplicates and skipped samples are possible). Never unlinks.
+///
+/// Throws std::runtime_error if the segment does not exist, is smaller than
+/// `shm_size`, or is not initialized within `attach_timeout`.
+template <typename T>
 class GenericSHMSubscriber {
 public:
     using Callback = std::function<void(const T&)>;
 
-    GenericSHMSubscriber(const char* shm_name, size_t shm_size, Callback cb, int rate = 10)
-        : shm_name_(shm_name), shm_size_(shm_size), callback_(std::move(cb)), rate_(rate) {
-        openSharedMemory();
-        mapSharedMemory();
-        waitUntilInitialized();
+    GenericSHMSubscriber(std::string shm_name, std::size_t shm_size, Callback cb, int rate = 10,
+                         std::chrono::milliseconds attach_timeout = detail::kDefaultAttachTimeout)
+        : segment_(std::move(shm_name), detail::checked_layout_size<T>(shm_size),
+                   detail::ShmSegment::Mode::Attach, attach_timeout),
+          callback_(std::move(cb)),
+          rate_(rate > 0 ? rate : 1) {
+        if (!detail::wait_until(
+                [this] { return data()->initialized.load(std::memory_order_acquire); },
+                attach_timeout)) {
+            throw std::runtime_error("shared memory segment '" + segment_.name() +
+                                     "' was never initialized by its creator");
+        }
     }
 
-    ~GenericSHMSubscriber() {
-        cleanup();
-    }
+    GenericSHMSubscriber(const GenericSHMSubscriber&) = delete;
+    GenericSHMSubscriber& operator=(const GenericSHMSubscriber&) = delete;
 
+    /// Blocking poll loop at the configured rate until stop().
     void run() {
-        int delay_us = 1000000 / rate_;
-        while (running_) {
-            const auto lock_rc = detail::lock(data()->mutex);
-            if (lock_rc == detail::LockStatus::Error) {
+        const auto period = std::chrono::microseconds(1'000'000 / rate_);
+        while (running_.load(std::memory_order_relaxed)) {
+            const auto rc = detail::lock(data()->mutex);
+            if (rc == detail::LockStatus::Error) {
                 break;
             }
-            if (lock_rc == detail::LockStatus::RecoveredAfterOwnerDeath) {
+            if (rc == detail::LockStatus::RecoveredAfterOwnerDeath) {
                 // Torn payload from the dead owner: skip this cycle.
                 pthread_mutex_unlock(&data()->mutex);
-                usleep(static_cast<useconds_t>(delay_us));
+                std::this_thread::sleep_for(period);
                 continue;
             }
-
             T msg;
             std::memcpy(&msg, &data()->payload, sizeof(T));
-
             pthread_mutex_unlock(&data()->mutex);
 
-            callback_(msg);
-            usleep(static_cast<useconds_t>(delay_us)); //polling delay
+            callback_(msg); // never under the lock
+            std::this_thread::sleep_for(period);
         }
     }
 
-    void stop() {
-        running_ = false;
-    }
+    /// Requests run() to return; safe from any thread or a signal handler.
+    void stop() noexcept { running_.store(false, std::memory_order_relaxed); }
+
+    [[nodiscard]] const std::string& name() const noexcept { return segment_.name(); }
 
 private:
-    struct SharedData {
-        pthread_mutex_t mutex;
-        std::atomic<bool> initialized;
-        T payload;
-    };
+    detail::GenericLayout<T>* data() const noexcept {
+        return static_cast<detail::GenericLayout<T>*>(segment_.data());
+    }
 
-    const char* shm_name_;
-    size_t shm_size_;
-    void* ptr_ = nullptr;
-    int fd_ = -1;
+    detail::ShmSegment segment_;
     Callback callback_;
-    std::atomic<bool> running_ = true;
     int rate_;
-
-    void openSharedMemory() {
-        fd_ = shm_open(shm_name_, O_RDWR, 0666);
-        if (fd_ == -1) {
-            perror("shm_open");
-            throw std::runtime_error("Unable to open shared memory");
-        }
-    }
-
-    void mapSharedMemory() {
-        ptr_ = mmap(nullptr, shm_size_, PROT_READ | PROT_WRITE, MAP_SHARED, fd_, 0);
-        if (ptr_ == MAP_FAILED) {
-            perror("mmap");
-            throw std::runtime_error("Failed to mmap shared memory");
-        }
-    }
-
-    void waitUntilInitialized() {
-        while (!data()->initialized.load()) {
-            usleep(10000);
-        }
-    }
-
-    SharedData* data() {
-        return reinterpret_cast<SharedData*>(ptr_);
-    }
-
-    void cleanup() {
-        if (ptr_) {
-            munmap(ptr_, shm_size_);
-            ptr_ = nullptr;
-        }
-        if (fd_ != -1) {
-            close(fd_);
-            fd_ = -1;
-        }
-        // Subscriber does NOT call shm_unlink — only publishers do that
-    }
+    std::atomic<bool> running_{true};
 };
 
 } // namespace ihrs::ipc

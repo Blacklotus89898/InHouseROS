@@ -1,3 +1,4 @@
+#include <iostream>
 #include <ihrs/ipc/generic_shm_subscriber.hpp>
 
 using namespace ihrs::ipc;

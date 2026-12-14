@@ -1,59 +1,43 @@
 #include "ihrs/ipc/shm_subscriber.hpp"
 
 #include "ihrs/ipc/detail/robust_mutex.hpp"
-
-#include <pthread.h>
+#include "string_layout.hpp"
 
 #include <csignal>
 #include <cstring>
-#include <fcntl.h>
-#include <sys/mman.h>
+#include <pthread.h>
 #include <unistd.h>
 
-#include <iostream>
 #include <stdexcept>
 
 namespace ihrs::ipc {
 
 std::atomic<bool> SharedMemorySubscriber::signal_stop_{false};
 
-SharedMemorySubscriber::SharedMemorySubscriber(const char* shm_name, std::size_t size, Callback cb, int rate)
-    : shm_name_(shm_name), shm_size_(size), ptr_(nullptr), fd_(-1),
-      callback_(std::move(cb)), rate_(rate > 0 ? rate : 1) {
-    openSharedMemory();
-    mapSharedMemory();
+SharedMemorySubscriber::SharedMemorySubscriber(std::string shm_name, std::size_t size,
+                                               Callback cb, int rate)
+    : segment_(std::make_unique<detail::ShmSegment>(std::move(shm_name),
+                                                    detail::string_segment_size(size),
+                                                    detail::ShmSegment::Mode::Attach)),
+      callback_(std::move(cb)),
+      rate_(rate > 0 ? rate : 1) {
     waitForInitialization();
     setupSignalHandlers();
 }
 
-SharedMemorySubscriber::~SharedMemorySubscriber() {
-    stop();
-    cleanup();
-}
-
-void SharedMemorySubscriber::openSharedMemory() {
-    fd_ = shm_open(shm_name_, O_RDWR, 0666);
-    if (fd_ == -1) {
-        throw std::runtime_error(std::string("shm_open failed: ") + std::strerror(errno));
-    }
-}
-
-void SharedMemorySubscriber::mapSharedMemory() {
-    ptr_ = mmap(nullptr, shm_size_, PROT_READ | PROT_WRITE, MAP_SHARED, fd_, 0);
-    if (ptr_ == MAP_FAILED) {
-        ptr_ = nullptr;
-        throw std::runtime_error(std::string("mmap failed: ") + std::strerror(errno));
-    }
-}
+SharedMemorySubscriber::~SharedMemorySubscriber() { stop(); } // segment_ unmaps
 
 void SharedMemorySubscriber::waitForInitialization() {
-    while (!data()->initialized.load(std::memory_order_acquire)) {
-        usleep(10'000);
+    auto* d = static_cast<detail::StringLayout*>(segment_->data());
+    if (!detail::wait_until([d] { return d->initialized.load(std::memory_order_acquire); },
+                            detail::kDefaultAttachTimeout)) {
+        throw std::runtime_error("shared memory segment '" + segment_->name() +
+                                 "' was never initialized by its creator");
     }
 }
 
 void SharedMemorySubscriber::run() {
-    SharedData* d = data();
+    auto* d = static_cast<detail::StringLayout*>(segment_->data());
     const auto delta = static_cast<useconds_t>(1'000'000 / rate_);
 
     while (running_.load(std::memory_order_relaxed) &&
@@ -70,10 +54,9 @@ void SharedMemorySubscriber::run() {
             continue;
         }
 
-        char buffer[1024];
+        char buffer[detail::StringLayout::kMessageCapacity];
         std::strncpy(buffer, d->message, sizeof(buffer) - 1);
         buffer[sizeof(buffer) - 1] = '\0';
-
         pthread_mutex_unlock(&d->mutex);
 
         callback_(std::string(buffer));
@@ -81,24 +64,7 @@ void SharedMemorySubscriber::run() {
     }
 }
 
-void SharedMemorySubscriber::stop() {
-    running_.store(false, std::memory_order_relaxed);
-}
-
-SharedMemorySubscriber::SharedData* SharedMemorySubscriber::data() {
-    return static_cast<SharedData*>(ptr_);
-}
-
-void SharedMemorySubscriber::cleanup() {
-    if (ptr_ != nullptr) {
-        munmap(ptr_, shm_size_);
-        ptr_ = nullptr;
-    }
-    if (fd_ != -1) {
-        close(fd_);
-        fd_ = -1;
-    }
-}
+void SharedMemorySubscriber::stop() { running_.store(false, std::memory_order_relaxed); }
 
 void SharedMemorySubscriber::signalHandler(int) {
     // Async-signal-safe: only an atomic store. Actual cleanup happens in
@@ -107,7 +73,7 @@ void SharedMemorySubscriber::signalHandler(int) {
 }
 
 void SharedMemorySubscriber::setupSignalHandlers() {
-    struct sigaction sa;
+    struct sigaction sa {};
     sa.sa_handler = signalHandler;
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = 0;

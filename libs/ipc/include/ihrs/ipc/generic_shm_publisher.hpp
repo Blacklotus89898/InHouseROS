@@ -1,139 +1,82 @@
 #pragma once
 
-#include <functional>
-#include <string>
 #include <atomic>
-#include <pthread.h>
-
-#include "ihrs/ipc/detail/robust_mutex.hpp"
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <unistd.h>
-#include <iostream>
+#include <chrono>
+#include <cstddef>
 #include <cstring>
+#include <functional>
 #include <stdexcept>
+#include <string>
+#include <thread>
+
+#include "ihrs/ipc/detail/generic_layout.hpp"
+#include "ihrs/ipc/detail/robust_mutex.hpp"
+#include "ihrs/ipc/detail/shm_segment.hpp"
 
 namespace ihrs::ipc {
 
-template<typename T>
+/// Writes the latest T produced by a callback into a shared-memory segment
+/// at a fixed rate. The first publisher of a name creates the segment and
+/// unlinks it on destruction; later ones attach.
+///
+/// Throws std::invalid_argument if `shm_size` cannot hold the layout and
+/// std::runtime_error if the segment cannot be opened, or an attached
+/// segment is not initialized within `attach_timeout`.
+template <typename T>
 class GenericSHMPublisher {
 public:
     using Callback = std::function<T(int)>;
 
-    GenericSHMPublisher(const char* shm_name, size_t shm_size, Callback cb, int rate = 10)
-        : shm_name_(shm_name), shm_size_(shm_size), callback_(std::move(cb)), rate_(rate) {
-        openOrCreateSharedMemory();
-        mapSharedMemory();
-        initMutexIfCreator();
+    GenericSHMPublisher(std::string shm_name, std::size_t shm_size, Callback cb, int rate = 10,
+                        std::chrono::milliseconds attach_timeout = detail::kDefaultAttachTimeout)
+        : segment_(std::move(shm_name), detail::checked_layout_size<T>(shm_size),
+                   detail::ShmSegment::Mode::CreateOrAttach, attach_timeout),
+          callback_(std::move(cb)),
+          rate_(rate > 0 ? rate : 1) {
+        if (segment_.is_creator()) {
+            detail::init_layout(*data());
+        } else if (!detail::wait_until(
+                       [this] { return data()->initialized.load(std::memory_order_acquire); },
+                       attach_timeout)) {
+            throw std::runtime_error("shared memory segment '" + segment_.name() +
+                                     "' was never initialized by its creator");
+        }
     }
 
-    ~GenericSHMPublisher() {
-        cleanup();
-    }
+    GenericSHMPublisher(const GenericSHMPublisher&) = delete;
+    GenericSHMPublisher& operator=(const GenericSHMPublisher&) = delete;
 
+    /// Blocking publish loop at the configured rate until stop().
     void run() {
         int count = 0;
-        int delay_us = 1000000 / rate_;
-
-        while (running_) {
-            const auto lock_rc = detail::lock(data()->mutex);
-            if (lock_rc == detail::LockStatus::Error) {
+        const auto period = std::chrono::microseconds(1'000'000 / rate_);
+        while (running_.load(std::memory_order_relaxed)) {
+            const T msg = callback_(count++); // outside the lock
+            if (detail::lock(data()->mutex) == detail::LockStatus::Error) {
                 break;
             }
             // RecoveredAfterOwnerDeath is safe: the payload is fully
             // overwritten below.
-
-            T msg = callback_(count++);
             std::memcpy(&data()->payload, &msg, sizeof(T));
-
             pthread_mutex_unlock(&data()->mutex);
-
-            std::cout << "[Publisher] Sent message of size " << sizeof(T) << std::endl;
-            usleep(static_cast<useconds_t>(delay_us));
+            std::this_thread::sleep_for(period);
         }
     }
 
-    void stop() {
-        running_ = false;
-    }
+    /// Requests run() to return; safe from any thread or a signal handler.
+    void stop() noexcept { running_.store(false, std::memory_order_relaxed); }
+
+    [[nodiscard]] const std::string& name() const noexcept { return segment_.name(); }
 
 private:
-    struct SharedData {
-        pthread_mutex_t mutex;
-        std::atomic<bool> initialized;
-        T payload;
-    };
+    detail::GenericLayout<T>* data() const noexcept {
+        return static_cast<detail::GenericLayout<T>*>(segment_.data());
+    }
 
-    const char* shm_name_;
-    size_t shm_size_;
-    void* ptr_ = nullptr;
-    int fd_ = -1;
-    bool is_creator_ = false;
+    detail::ShmSegment segment_;
     Callback callback_;
     int rate_;
-    std::atomic<bool> running_ = true;
-
-    SharedData* data() {
-        return reinterpret_cast<SharedData*>(ptr_);
-    }
-
-    void openOrCreateSharedMemory() {
-        fd_ = shm_open(shm_name_, O_CREAT | O_EXCL | O_RDWR, 0666);
-        if (fd_ >= 0) {
-            is_creator_ = true;
-            ftruncate(fd_, static_cast<off_t>(shm_size_));
-        } else {
-            fd_ = shm_open(shm_name_, O_RDWR, 0666);
-            if (fd_ < 0) {
-                perror("shm_open");
-                throw std::runtime_error("Failed to open shared memory");
-            }
-        }
-    }
-
-    void mapSharedMemory() {
-        ptr_ = mmap(nullptr, shm_size_, PROT_READ | PROT_WRITE, MAP_SHARED, fd_, 0);
-        if (ptr_ == MAP_FAILED) {
-            perror("mmap");
-            throw std::runtime_error("Failed to mmap shared memory");
-        }
-    }
-
-    void initMutexIfCreator() {
-        if (is_creator_) {
-            pthread_mutexattr_t attr;
-            pthread_mutexattr_init(&attr);
-            pthread_mutexattr_setpshared(&attr, PTHREAD_PROCESS_SHARED);
-            detail::set_robust_attr(attr);
-            pthread_mutex_init(&data()->mutex, &attr);
-            pthread_mutexattr_destroy(&attr);
-
-            data()->initialized.store(true);
-        } else {
-            while (!data()->initialized.load()) {
-                usleep(10000);
-            }
-        }
-    }
-
-    void cleanup() {
-        if (ptr_) {
-            munmap(ptr_, shm_size_);
-            ptr_ = nullptr;
-        }
-        if (fd_ != -1) {
-            close(fd_);
-            fd_ = -1;
-        }
-        if (is_creator_) {
-            if (shm_unlink(shm_name_) == 0) {
-                std::cout << "Unlinked shared memory: " << shm_name_ << std::endl;
-            } else {
-                perror("shm_unlink");
-            }
-            is_creator_ = false;
-        }
-    }
+    std::atomic<bool> running_{true};
 };
 
 } // namespace ihrs::ipc
