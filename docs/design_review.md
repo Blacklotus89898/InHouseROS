@@ -1,6 +1,8 @@
 # Architecture & Code Design Review
 
-Status: post-reorganization review (2026-09). Scope: all first-party libraries,
+Status: post-reorganization review (2026-09). **Superseded in part:** a
+2026-12 sanitizer pass found bugs this review missed (see "Addendum" at the
+end and the ADRs in `docs/adr/`). Scope: all first-party libraries,
 apps, build system and tests. Each finding lists its resolution; unresolved ones
 feed the roadmap in the main README.
 
@@ -15,7 +17,7 @@ safety), **low** (style/maintainability).
 
 | # | Severity | Finding | Resolution |
 | :- | :- | :--- | :--- |
-| C1 | **high** | `Subscriber` only registered in its constructor; destroying it left a dangling callback in the broker (use-after-free risk) | Redesigned: `Broker::subscribe()` returns a token; `Subscriber` is RAII and unsubscribes on destruction/move. Covered by `SubscriberDestructorUnsubscribes` test |
+| C1 | **high** | `Subscriber` only registered in its constructor; destroying it left a dangling callback in the broker (use-after-free risk) | Redesigned: `Broker::subscribe()` returns a token; `Subscriber` is RAII and unsubscribes on destruction/move. **Incomplete:** messages already queued still ran the callback — fixed in ADR 0001 |
 | C2 | **high** | `Executor::running_` was a plain `bool` written from another thread — data race (UB) | `std::atomic<bool>`; documented memory-ordering choice |
 | C3 | medium | `Executor::stop()` did not interrupt the sleep — up to one full cycle latency | Condition-variable `wait_until`; stop is now prompt even at 1 Hz (tested: `StopIsPromptEvenAtLowRates`) |
 | C4 | medium | Broker queue unbounded — a spinning-less process accumulates memory without bound | Bounded queue (default 1024) with drop-oldest policy and observable `droppedCount()` |
@@ -30,7 +32,7 @@ safety), **low** (style/maintainability).
 | I2 | **high** | Constructors called `exit(1)` on `shm_open`/`mmap` failure — a library must not terminate the host process | Both classes throw `std::runtime_error` with `strerror` context |
 | I3 | medium | `run()` loops `while (true)` — no way to stop a publisher/subscriber gracefully | Added `stop()` + atomic `running_` flag in both classes |
 | I4 | medium | Unchecked `ftruncate`, silent `shm_open` fallback ordering, ignored `shm_unlink` result | Checked with error propagation; `shm_unlink` failure is acceptable (segment owned by OS) |
-| I5 | medium | The shared mutex is not `PTHREAD_MUTEX_ROBUST` — a SIGKILLed publisher deadlocks subscribers | **Open**: documented in README/architecture; needs a robust-mutex recovery path (EOWNERDEAD handling). Roadmap item |
+| I5 | medium | The shared mutex is not `PTHREAD_MUTEX_ROBUST` — a SIGKILLed publisher deadlocks subscribers | **Fixed**: robust mutex + `EOWNERDEAD` recovery (`ipc/detail/robust_mutex.hpp`); subscribers skip the torn sample |
 | I6 | low | `shm_subscriber.hpp` used include guards *inside* the namespace block (fragile layout) | Unified on `#pragma once`, guards removed |
 | I7 | low | Latest-value protocol only; readers poll at `rate` | Documented; lock-free ring buffer + condition variables remain roadmap items |
 
@@ -103,7 +105,26 @@ safety), **low** (style/maintainability).
 All resolutions were validated after this pass:
 
 - `cmake --preset debug && cmake --build --preset debug`: **0 warnings**
-- `ctest --preset debug`: **22/22 tests pass** (broker semantics, executor
+- `ctest --preset debug`: **22/22 tests pass at the time (60 after the 2026-12 pass)** (broker semantics, executor
   timing, TCP/UDP loopback, live SHM roundtrip, algo unit tests)
 - release, sanitize and minimal presets configure and build clean
 - `shm_publisher`, `hello_robotics` binaries smoke-tested
+
+---
+
+## Addendum (2026-12): sanitizer pass
+
+An AddressSanitizer probe and a new ThreadSanitizer preset found bugs the
+review above missed. All are fixed with regression tests:
+
+| Area | Bug | Fix |
+| :- | :--- | :--- |
+| core | Queued message ran its callback after the `Subscriber` was destroyed (heap-use-after-free) | ADR 0001 |
+| core | `addTimer()` inside a timer callback invalidated the iterated vector (heap-use-after-free) | Timers mutex-guarded; callbacks run unlocked |
+| core | `cancelTimer()` from another thread raced with `spin()` (TSan) | Same |
+| transport | `TCPReceiver::client_sock_` written/read across threads (TSan) | Atomic fds, closed only by the destructor |
+| transport | `send()` without `MSG_NOSIGNAL`: closed peer killed the process; short writes broke framing | Loop + `MSG_NOSIGNAL` |
+| transport | 1 KiB UDP receive buffer truncated datagrams; UDP bridge then stalled | ADR 0002 |
+| ipc | Borrowed `const char*` names, SIGBUS on unsized segments, endless init wait | ADR 0003 |
+
+Verification for each item is the test suite under `debug`, `sanitize` and `tsan`.

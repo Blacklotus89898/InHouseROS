@@ -78,7 +78,6 @@ int main() {
 - Polling at a fixed rate: duplicates and skipped samples are possible
   (Stage 3 replaces this with a ring buffer and futex wake-ups).
 - No type or version check across processes: both sides must agree on `T`.
-- Polling at `rate`, not condition-variable wakeup.
 
 ## Tests
 

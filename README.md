@@ -39,7 +39,7 @@ control (PID, pure pursuit, MPC), localization (Kalman, particle filter), kinema
 ```
 .
 ├── CMakeLists.txt        # Superproject: options, deps, subdirectories
-├── CMakePresets.json     # debug / release / sanitize / minimal presets
+├── CMakePresets.json     # debug / release / sanitize / tsan / minimal presets
 ├── cmake/                # Shared CMake helpers
 ├── libs/
 │   ├── core/             # ihrs::core      Node, Executor, Broker, topics
@@ -69,6 +69,7 @@ ctest --preset debug
 # Other presets
 cmake --preset release && cmake --build --preset release -j   # optimized
 cmake --preset sanitize && cmake --build --preset sanitize -j # ASan/UBSan
+cmake --preset tsan     && cmake --build --preset tsan -j     # ThreadSanitizer
 cmake --preset minimal  && cmake --build --preset minimal -j  # no optional deps
 ```
 
