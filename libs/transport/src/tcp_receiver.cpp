@@ -6,6 +6,7 @@
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
+#include <vector>
 
 namespace ihrs::transport {
 
@@ -58,14 +59,13 @@ void TCPReceiver::run() {
     }
     std::cout << "[TCPReceiver] Client connected\n";
 
-    char buffer[1024];
+    std::vector<char> buffer(64 * 1024);
     while (running_.load(std::memory_order_relaxed)) {
-        const ssize_t n = recv(client, buffer, sizeof(buffer) - 1, 0);
+        const ssize_t n = recv(client, buffer.data(), buffer.size(), 0);
         if (n <= 0) {
             break; // peer closed or stop() shut the socket down
         }
-        buffer[n] = '\0';
-        callback_(std::string(buffer, static_cast<std::size_t>(n))); // binary-safe
+        callback_(std::string(buffer.data(), static_cast<std::size_t>(n))); // binary-safe
     }
 
     std::cout << "[TCPReceiver] Client disconnected\n";

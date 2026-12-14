@@ -6,6 +6,7 @@
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
+#include <vector>
 
 namespace ihrs::transport {
 
@@ -37,13 +38,14 @@ UDPReceiver::~UDPReceiver() {
 }
 
 void UDPReceiver::run() {
-    char buffer[1024];
+    // Largest possible UDP payload: anything smaller silently truncates.
+    std::vector<char> buffer(kMaxDatagramSize);
     sockaddr_in sender_addr{};
-    socklen_t sender_len = sizeof(sender_addr);
 
     std::cout << "[UDPReceiver] Listening on port " << port_ << "...\n";
     while (running_.load(std::memory_order_relaxed)) {
-        const ssize_t n = recvfrom(sock_, buffer, sizeof(buffer) - 1, 0,
+        socklen_t sender_len = sizeof(sender_addr);
+        const ssize_t n = recvfrom(sock_, buffer.data(), buffer.size(), 0,
                                    reinterpret_cast<sockaddr*>(&sender_addr), &sender_len);
         if (n <= 0) {
             if (!running_.load(std::memory_order_relaxed)) {
@@ -51,8 +53,7 @@ void UDPReceiver::run() {
             }
             continue;
         }
-        buffer[n] = '\0';
-        callback_(std::string(buffer, static_cast<std::size_t>(n))); // binary-safe
+        callback_(std::string(buffer.data(), static_cast<std::size_t>(n))); // binary-safe
     }
 }
 

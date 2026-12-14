@@ -13,17 +13,20 @@ UDPSender::~UDPSender() {
 }
 
 bool UDPSender::connect(const std::string& ip, int port) {
-    last_error_ = 0;
+    close(); // reconnecting must not leak the previous socket
+    std::memset(&addr_, 0, sizeof(addr_));
+    addr_.sin_family = AF_INET;
+    addr_.sin_port = htons(static_cast<uint16_t>(port));
+    if (inet_pton(AF_INET, ip.c_str(), &addr_.sin_addr) != 1) {
+        last_error_ = EINVAL;
+        return false;
+    }
+
     sock_ = socket(AF_INET, SOCK_DGRAM, 0);
     if (sock_ < 0) {
         last_error_ = errno;
         return false;
     }
-
-    std::memset(&addr_, 0, sizeof(addr_));
-    addr_.sin_family = AF_INET;
-    addr_.sin_port = htons(static_cast<uint16_t>(port));
-    inet_pton(AF_INET, ip.c_str(), &addr_.sin_addr);
     return true;
 }
 

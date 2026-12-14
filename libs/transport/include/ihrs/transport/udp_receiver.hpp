@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <functional>
 #include <string>
 
@@ -14,6 +15,9 @@ namespace ihrs::transport {
 /// (which unblocks the socket) — suitable for a dedicated receive thread.
 class UDPReceiver {
 public:
+    /// Maximum UDP payload over IPv4 (65535 - 8 UDP - 20 IP header bytes).
+    static constexpr std::size_t kMaxDatagramSize = 65507;
+
     using Callback = std::function<void(const std::string&)>;
 
     /// Binds to `port` on all interfaces. Throws std::runtime_error on
