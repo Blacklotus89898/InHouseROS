@@ -1,9 +1,11 @@
 #include <ihrs/core/broker.hpp>
+#include <ihrs/core/context.hpp>
 #include <ihrs/core/message.hpp>
 #include <ihrs/core/publisher.hpp>
 #include <ihrs/core/subscriber.hpp>
 
 #include <gtest/gtest.h>
+#include <memory>
 #include <string>
 
 using namespace ihrs::core;
@@ -142,4 +144,40 @@ TEST(BrokerTest, SubscribeUnsubscribeTokensAreIndependent) {
 
   EXPECT_EQ(a_calls, 0);
   EXPECT_EQ(b_calls, 1);
+}
+
+// Regression: a message queued before the Subscriber is destroyed must not be
+// delivered afterwards (the callback may reference the destroyed owner).
+TEST(BrokerTest, PendingMessageNotDeliveredAfterSubscriberDestroyed) {
+  Context ctx;
+  struct Owner {
+    int value = 42;
+    std::unique_ptr<Subscriber> sub;
+  };
+  int calls = 0;
+  auto owner = std::make_unique<Owner>();
+  Owner* raw = owner.get();
+  owner->sub = std::make_unique<Subscriber>(
+      "pending/topic", [raw, &calls](MessagePtr) { calls += raw->value; }, ctx);
+
+  Publisher("pending/topic", ctx).publish(std::make_shared<StringMsg>("m"));
+  owner.reset(); // destroys the Subscriber with a message still queued
+  ctx.broker().spinOnce();
+
+  EXPECT_EQ(calls, 0);
+}
+
+// A callback may unsubscribe a sibling that still has a message queued in
+// the same spinOnce() batch; the sibling must not be called.
+TEST(BrokerTest, UnsubscribeDuringDispatchSkipsQueuedSibling) {
+  Context ctx;
+  int b_calls = 0;
+  std::unique_ptr<Subscriber> b;
+  Subscriber a("sib/topic", [&](MessagePtr) { b.reset(); }, ctx);
+  b = std::make_unique<Subscriber>("sib/topic", [&](MessagePtr) { ++b_calls; }, ctx);
+
+  Publisher("sib/topic", ctx).publish(std::make_shared<StringMsg>("m"));
+  ctx.broker().spinOnce();
+
+  EXPECT_EQ(b_calls, 0);
 }

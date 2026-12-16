@@ -19,12 +19,13 @@ git submodule update --init          # Eigen (libs/algo/third_party/Eigen)
 cmake --preset debug && cmake --build --preset debug -j
 ctest --preset debug --output-on-failure
 cmake --preset sanitize && cmake --build --preset sanitize -j && ctest --preset sanitize --output-on-failure
+cmake --preset tsan     && cmake --build --preset tsan -j     && ctest --preset tsan --output-on-failure
 cmake --preset minimal  && cmake --build --preset minimal -j   # no optional deps
 clang-format -i <files>              # .clang-format: LLVM-based, C++20, 100 cols, 4-space indent
 ```
 
-Presets: `debug`, `release`, `sanitize` (ASan/UBSan), `minimal`. Output: `build/<preset>/{bin,lib}`.
-CI (`.github/workflows/ci.yml`) builds debug/release/sanitize on Ubuntu and runs ctest.
+Presets: `debug`, `release`, `sanitize` (ASan/UBSan), `tsan` (ThreadSanitizer), `minimal`. Output: `build/<preset>/{bin,lib}`.
+CI (`.github/workflows/ci.yml`) builds debug/release/sanitize/tsan/minimal on Ubuntu and runs ctest.
 On Windows, build inside WSL (Ubuntu-22.04): POSIX SHM and pthreads are required.
 
 ## Layout
@@ -52,15 +53,17 @@ Each library has `include/ihrs/<lib>/…` (public headers) and `src/`.
   a lock across a callback; unlink/cleanup paths tested.
 - **Threads stop promptly:** executors/receivers must be stoppable (no unbounded blocking calls);
   RAII for subscriptions, sockets and SHM segments.
-- **Sanitize preset is green** — no data races, leaks or UB introduced.
+- **Sanitizers are green** — `sanitize` (leaks, UB, memory errors) and `tsan` (data races).
+  Bugs found by a sanitizer get a regression test that fails without the fix.
 - Public headers under `include/ihrs/<lib>/`; no `using namespace` in headers.
 
 ## Adding a feature
 
-1. Branch `feat/<topic>`. For a new stage or a design change, write/extend a plan in `docs/` first.
+1. Branch `feat/<topic>`. For a new stage or a design change, write/extend a plan in `docs/` first;
+   record each design decision as an ADR in `docs/adr/` (copy `0000-template.md`).
 2. Put the code in the owning library (public API in `include/ihrs/<lib>/`), add GTest cases in
    `tests/<lib>/` (or `libs/algo/tests/` for algorithms), register them with ctest.
 3. Demo/tool executables go in `apps/` and are added to `apps/CMakeLists.txt`.
 4. New optional dependency: `find_package` guarded by an option, feature compiled out when absent.
-5. `clang-format`, then debug + sanitize builds and ctest green → PR with a conventional
+5. `clang-format`, then debug + sanitize + tsan builds and ctest green → PR with a conventional
    title (`feat:`, `fix:`, `docs:`, `chore:`) and a short "why" in the body. Tick the README roadmap when done.

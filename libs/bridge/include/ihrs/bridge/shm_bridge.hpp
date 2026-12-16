@@ -31,7 +31,7 @@ public:
                  int rate_hz = 100) {
         sub_ = node.create_subscriber<T>(topic, [this](const T& v) { store(v); });
         shm_ = std::make_unique<ipc::GenericSHMPublisher<T>>(
-            segment.c_str(), sizeof(T) + 256, [this](int) { return latest(); }, rate_hz);
+            segment, sizeof(ipc::detail::GenericLayout<T>), [this](int) { return latest(); }, rate_hz);
         worker_ = std::thread([this] { shm_->run(); });
     }
 
@@ -79,7 +79,7 @@ public:
                    int rate_hz = 100)
         : pub_(node.create_publisher<T>(topic)) {
         shm_ = std::make_unique<ipc::GenericSHMSubscriber<T>>(
-            segment.c_str(), sizeof(T) + 256,
+            segment, sizeof(ipc::detail::GenericLayout<T>),
             [this](const T& v) { pub_->publish(v); }, rate_hz);
         worker_ = std::thread([this] { shm_->run(); });
     }

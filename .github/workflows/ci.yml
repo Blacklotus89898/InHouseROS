@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: [debug, release, sanitize]
+        preset: [debug, release, sanitize, tsan, minimal]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,6 +20,10 @@ jobs:
       - name: Install toolchain deps
         run: sudo apt-get update && sudo apt-get install -y build-essential cmake libsdl2-dev
 
+      - name: Lower ASLR entropy for TSan (ubuntu-24.04 runners)
+        if: matrix.preset == 'tsan'
+        run: sudo sysctl vm.mmap_rnd_bits=28
+
       - name: Configure (${{ matrix.preset }})
         run: cmake --preset ${{ matrix.preset }}
 
@@ -27,9 +31,6 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }} -j"$(nproc)"
 
       - name: Test
-        run: |
-          if [ "${{ matrix.preset }}" = "sanitize" ]; then
-            ctest --test-dir build/sanitize --output-on-failure
-          else
-            ctest --preset ${{ matrix.preset }} --output-on-failure
-          fi
+        env:
+          TSAN_OPTIONS: halt_on_error=1
+        run: ctest --preset ${{ matrix.preset }} --output-on-failure

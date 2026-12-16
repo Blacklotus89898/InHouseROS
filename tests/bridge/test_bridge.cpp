@@ -141,3 +141,46 @@ TEST(UdpBridgeTest, TopicThroughUdpLoopback) {
     EXPECT_GE(received.load(), 3);
     EXPECT_EQ(max_seq.load(), 5); // all samples, in order, through framing
 }
+
+namespace {
+struct BigSample {
+    int seq{0};
+    char blob[3000]{};
+};
+} // namespace
+
+// Regression: payloads larger than 1 KiB used to be truncated by the UDP
+// receive buffer, and the framing layer then stalled forever.
+TEST(UdpBridgeTest, LargePayloadThroughUdpLoopback) {
+    core::Context ctx;
+    auto node = ctx.create_node("big");
+
+    bridge::UdpTopicSource<BigSample> source(node, "/big_in", 44721);
+    bridge::UdpTopicSink<BigSample> sink(node, "/big_out", "127.0.0.1", 44721);
+
+    std::atomic<int> max_seq{0};
+    std::atomic<bool> blob_ok{true};
+    const auto sub = node.create_subscriber<BigSample>("/big_in", [&](const BigSample& s) {
+        if (s.blob[0] != 'a' || s.blob[sizeof(s.blob) - 1] != 'z') {
+            blob_ok = false;
+        }
+        max_seq = s.seq;
+    });
+
+    Spinner spinner(ctx);
+    {
+        auto pub = node.create_publisher<BigSample>("/big_out");
+        for (int i = 1; i <= 5; ++i) {
+            BigSample s;
+            s.seq = i;
+            s.blob[0] = 'a';
+            s.blob[sizeof(s.blob) - 1] = 'z';
+            pub->publish(s);
+            std::this_thread::sleep_for(std::chrono::milliseconds(8));
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+
+    EXPECT_EQ(max_seq.load(), 5);
+    EXPECT_TRUE(blob_ok.load());
+}

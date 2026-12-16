@@ -1,8 +1,11 @@
 #pragma once
 
 #include <cstddef>
+#include <atomic>
 #include <cstdint>
+#include <deque>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -33,6 +36,12 @@ public:
 /// (default kDefaultMaxPending). When the bound is reached, the oldest
 /// pending task is dropped so publishers are never blocked by a slow
 /// consumer. Inspect droppedCount() to monitor back-pressure.
+///
+/// Lifetime: unsubscribe() also cancels tasks already queued for that
+/// subscription, so a callback never runs after its unsubscribe() returns
+/// on the spinning thread (or from inside a callback). Unsubscribing from
+/// another thread while spinOnce() runs may still let one in-flight call
+/// finish; stop the executor first when destroying callback owners.
 class Broker {
 public:
   using Callback = std::function<void(MessagePtr)>;
@@ -90,9 +99,19 @@ private:
   Broker() = default;
   friend class Context; // only Context may construct a broker
 
+  /// Shared between the subscriber list and queued tasks; `alive` is
+  /// cleared on unsubscribe so stale queued tasks are skipped.
   struct Subscription {
+    Subscription(Token token, Callback callback) : id(token), cb(std::move(callback)) {}
     Token id;
     Callback cb;
+    std::atomic<bool> alive{true};
+  };
+  using SubscriptionPtr = std::shared_ptr<Subscription>;
+
+  struct Task {
+    SubscriptionPtr sub;
+    MessagePtr msg;
   };
 
   struct TypeBinding {
@@ -101,8 +120,8 @@ private:
   };
 
   mutable std::mutex mutex_;
-  std::unordered_map<std::string, std::vector<Subscription>> subscribers_;
-  std::vector<std::function<void()>> queue_;
+  std::unordered_map<std::string, std::vector<SubscriptionPtr>> subscribers_;
+  std::deque<Task> queue_;
   std::unordered_map<std::string, TypeBinding> type_bindings_;
   Token next_token_ = 1;
   std::size_t max_pending_ = kDefaultMaxPending;

@@ -93,3 +93,28 @@ TEST(ExecutorTimerTest, CancelStopsFiring) {
   EXPECT_GE(at_cancel, 1);
   EXPECT_LE(ticks.load(), at_cancel + 2); // at most one in-flight tick after cancel
 }
+
+// Regression: addTimer() from inside a timer callback is documented as safe;
+// it must not invalidate the timer list being iterated.
+TEST(ExecutorTimerTest, AddTimerFromInsideTimerCallback) {
+  Context local;
+  Executor exec(local);
+  int outer_fires = 0;
+  std::atomic<int> inner_fires{0};
+
+  (void)exec.addTimer(std::chrono::milliseconds(1), [&] {
+    if (outer_fires++ < 3) {
+      for (int i = 0; i < 16; ++i) { // force vector reallocation
+        (void)exec.addTimer(std::chrono::milliseconds(1), [&] { ++inner_fires; });
+      }
+    }
+  });
+
+  std::thread spinner([&] { exec.spin(500.0); });
+  std::this_thread::sleep_for(std::chrono::milliseconds(60));
+  exec.stop();
+  spinner.join();
+
+  EXPECT_GE(outer_fires, 3);
+  EXPECT_GT(inner_fires.load(), 0);
+}

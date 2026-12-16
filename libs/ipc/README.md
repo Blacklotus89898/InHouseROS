@@ -30,12 +30,25 @@ flowchart LR
 - The **first publisher** for a name creates the segment and its
   `PTHREAD_PROCESS_SHARED` mutex, and `shm_unlink`s it on destruction.
 - Subscribers and later publishers attach; they only `munmap`.
-- The subscriber waits on an `initialized` flag before first read.
-- `run()` blocks until `stop()` **or** `SIGINT`/`SIGTERM`; signal handlers
-  only flip an atomic flag (async-signal-safe) — all cleanup happens in the
-  destructor.
-- Constructors throw `std::runtime_error` on failure instead of calling
-  `exit()` (library code must not terminate the host process).
+- Attaching waits (default 2 s, configurable on the generic endpoints) until
+  the creator has sized the segment and set its `initialized` flag, then
+  throws `std::runtime_error` — no SIGBUS on a half-created segment, no
+  endless spin on a dead creator.
+- Generic endpoints reject a `shm_size` smaller than the segment layout
+  (`std::invalid_argument`); pass `sizeof(ihrs::ipc::detail::GenericLayout<T>)`
+  or more. Only the creator's size matters: attachers need the layout to fit
+  and map whatever size the creator chose. The legacy string endpoints round
+  the size up to their fixed layout.
+- Segments are owner-only (`0600`); attaching to a segment owned by another
+  user is refused.
+- Endpoints own their segment name (`std::string`) and are not copyable.
+- `run()` blocks until `stop()`, which is async-signal-safe: call it from your
+  own `SIGINT` handler. (The legacy string endpoints still install
+  process-wide `SIGINT`/`SIGTERM` handlers; they are scheduled for removal.)
+- Constructors throw instead of calling `exit()` (library code must not
+  terminate the host process).
+- The shared mutex is robust: if a process dies holding it, the next locker
+  recovers it (`EOWNERDEAD`) and subscribers skip the possibly torn sample.
 
 ## Example (typed)
 
@@ -57,7 +70,7 @@ int main() {
         }, 200);
 
     std::thread t([&] { sub.run(); });
-    pub.run();   // blocks until stop()/SIGINT
+    pub.run();   // blocks until pub.stop() (e.g. from your SIGINT handler)
     sub.stop();
     t.join();
 }
@@ -66,9 +79,9 @@ int main() {
 ## Known limitations (see roadmap)
 
 - Latest-value semantics only: no queueing, no per-subscriber cursors.
-- The shared mutex is **not robust**: a SIGKILLed publisher leaves the lock
-  held until the segment is removed from `/dev/shm`.
-- Polling at `rate`, not condition-variable wakeup.
+- Polling at a fixed rate: duplicates and skipped samples are possible
+  (Stage 3 replaces this with a ring buffer and futex wake-ups).
+- No type or version check across processes: both sides must agree on `T`.
 
 ## Tests
 

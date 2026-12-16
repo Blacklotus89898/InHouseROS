@@ -3,7 +3,10 @@
 #include <atomic>
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <string>
+
+#include "ihrs/ipc/detail/shm_segment.hpp"
 
 namespace ihrs::ipc {
 
@@ -13,13 +16,16 @@ namespace ihrs::ipc {
 /// segment's initialized flag is set.
 ///
 /// run() blocks until stop() is called or SIGINT/SIGTERM is received.
+///
+/// Legacy demo API: prefer GenericSHMSubscriber<T>.
 class SharedMemorySubscriber {
 public:
     using Callback = std::function<void(const std::string&)>;
 
     /// Attaches to an existing segment. Throws std::runtime_error if the
-    /// segment does not exist or cannot be mapped.
-    SharedMemorySubscriber(const char* shm_name = "/default_shm",
+    /// segment does not exist, cannot be mapped, or is not initialized
+    /// within detail::kDefaultAttachTimeout.
+    SharedMemorySubscriber(std::string shm_name = "/default_shm",
                            std::size_t size = 4096,
                            Callback cb = [](const std::string&) {},
                            int rate = 10);
@@ -37,10 +43,7 @@ public:
     void stop();
 
 private:
-    const char* shm_name_;
-    std::size_t shm_size_;
-    void* ptr_;
-    int fd_;
+    std::unique_ptr<detail::ShmSegment> segment_;
     Callback callback_;
     int rate_;
     std::atomic<bool> running_{true};
@@ -48,17 +51,7 @@ private:
     /// Signal handlers must not touch objects; they only flip this flag.
     static std::atomic<bool> signal_stop_;
 
-    struct SharedData {
-        pthread_mutex_t mutex;
-        std::atomic<bool> initialized;
-        char message[1]; // variable-length payload, cast from the raw segment
-    };
-
-    void openSharedMemory();
-    void mapSharedMemory();
     void waitForInitialization();
-    SharedData* data();
-    void cleanup();
     static void signalHandler(int signum);
     void setupSignalHandlers();
 };

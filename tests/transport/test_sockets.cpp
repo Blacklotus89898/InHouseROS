@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 #include <chrono>
+#include <filesystem>
 #include <future>
 #include <vector>
 #include <string>
@@ -152,4 +153,90 @@ TEST(TcpTransportTest, FramedRoundTripOverByteStream) {
   sender.close();
   receiver.stop();
   rx.join();
+}
+
+namespace {
+std::size_t open_fd_count() {
+  std::size_t n = 0;
+  for ([[maybe_unused]] const auto& e : std::filesystem::directory_iterator("/proc/self/fd")) {
+    ++n;
+  }
+  return n;
+}
+} // namespace
+
+// Regression: writing to a peer that went away must fail with an error,
+// not kill the whole process with SIGPIPE.
+TEST(TcpTransportTest, SendToClosedPeerFailsWithoutSigpipe) {
+  TCPSender sender;
+  {
+    TCPReceiver receiver(kTcpPort + 2, [](const std::string&) {});
+    std::thread rx([&] { receiver.run(); });
+    ASSERT_TRUE(sender.connect("127.0.0.1", kTcpPort + 2));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    receiver.stop();
+    rx.join();
+  } // receiver destroyed: peer socket closed
+
+  const std::vector<std::byte> chunk(64 * 1024, std::byte{0x5A});
+  bool failed = false;
+  for (int i = 0; i < 200 && !failed; ++i) {
+    failed = !sender.send(std::span<const std::byte>(chunk));
+  }
+  EXPECT_TRUE(failed);
+  EXPECT_NE(sender.last_error(), 0);
+}
+
+// Regression: a failed connect() must not leak its socket, and connecting
+// again must not leak the previous one.
+TEST(TcpTransportTest, RepeatedConnectDoesNotLeakSockets) {
+  TCPSender sender;
+  const std::size_t before = open_fd_count();
+  for (int i = 0; i < 20; ++i) {
+    EXPECT_FALSE(sender.connect("127.0.0.1", kTcpPort + 3)); // nobody listening
+  }
+  EXPECT_EQ(open_fd_count(), before);
+}
+
+// Regression: an unparsable address must be rejected, not silently turned
+// into 0.0.0.0 (which Linux routes to localhost).
+TEST(TcpTransportTest, ConnectRejectsInvalidAddress) {
+  TCPReceiver receiver(kTcpPort + 4, [](const std::string&) {});
+  std::thread rx([&] { receiver.run(); });
+
+  TCPSender sender;
+  EXPECT_FALSE(sender.connect("not-an-ip", kTcpPort + 4));
+
+  receiver.stop();
+  rx.join();
+}
+
+// Regression: datagrams larger than the old 1 KiB buffer must arrive whole.
+TEST(UdpTransportTest, LargeDatagramArrivesIntact) {
+  std::promise<std::string> got;
+  auto received = got.get_future();
+
+  UDPReceiver receiver(kUdpPort + 3, [&](const std::string& s) { got.set_value(s); });
+  std::thread rx([&] { receiver.run(); });
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+  std::string big(8000, 'x');
+  big[4000] = '\0';
+  UDPSender sender;
+  ASSERT_TRUE(sender.connect("127.0.0.1", kUdpPort + 3));
+  ASSERT_TRUE(sender.send(std::span(reinterpret_cast<const std::byte*>(big.data()), big.size())));
+
+  const auto result = wait_for(received, std::chrono::seconds(5));
+  ASSERT_TRUE(result.has_value());
+  EXPECT_EQ(*result, big);
+
+  sender.close();
+  receiver.stop();
+  rx.join();
+}
+
+// UDPSender must reject unparsable addresses too.
+TEST(UdpTransportTest, ConnectRejectsInvalidAddress) {
+  UDPSender sender;
+  EXPECT_FALSE(sender.connect("not-an-ip", kUdpPort + 4));
 }
