@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <string>
+#include <string_view>
 #include <type_traits>
 
 /// Lock-free single-writer, many-reader ring buffer over raw memory.
@@ -18,20 +20,51 @@ namespace ihrs::ipc::detail {
 
 inline constexpr std::size_t kCacheLine = 64;
 inline constexpr std::uint64_t kRingMagic = 0x474E495253524849ull; // "IHRSRING"
-inline constexpr std::uint32_t kRingVersion = 1;
+inline constexpr std::uint32_t kRingVersion = 2;
+/// Longer names are cut. They are for people and tools, not for matching.
+inline constexpr std::size_t kMaxTopicName = 127;
+inline constexpr std::size_t kMaxTypeName = 127;
 
 struct alignas(kCacheLine) RingHeader {
-    std::uint64_t magic = kRingMagic;
+    /// kRingMagic once the ring is ready; written last.
+    std::atomic<std::uint64_t> magic{0};
     std::uint32_t version = kRingVersion;
     std::uint32_t element_size = 0;
     std::uint64_t capacity = 0; // power of two, >= 2
-    std::atomic<bool> initialized{false};
 
     /// Samples published so far; sample n lives in slot (n - 1) % capacity.
     alignas(kCacheLine) std::atomic<std::uint64_t> published{0};
     /// Low 32 bits of `published`: futex words are 32-bit.
     std::atomic<std::uint32_t> wake{0};
+
+    /// Null-terminated. They never change once `magic` is set.
+    alignas(kCacheLine) std::array<char, kMaxTopicName + 1> topic{};
+    std::array<char, kMaxTypeName + 1> type{};
 };
+
+/// The compiler's spelling of T, for example "robot::Wheel".
+template <typename T>
+[[nodiscard]] constexpr std::string_view type_signature() noexcept {
+    return __PRETTY_FUNCTION__;
+}
+
+/// T's name as written in the source, without anonymous namespaces.
+template <typename T>
+[[nodiscard]] std::string type_name() {
+    // The text around the type is the same for every T, so measure it once.
+    constexpr std::string_view kKnown = type_signature<double>();
+    constexpr std::size_t kBefore = kKnown.find("double");
+    constexpr std::size_t kAfter = kKnown.size() - kBefore - std::string_view("double").size();
+    constexpr std::string_view kSignature = type_signature<T>();
+
+    std::string name(kSignature.substr(kBefore, kSignature.size() - kBefore - kAfter));
+    for (const std::string_view hidden : {"{anonymous}::", "(anonymous namespace)::"}) {
+        for (auto at = name.find(hidden); at != std::string::npos; at = name.find(hidden)) {
+            name.erase(at, hidden.size());
+        }
+    }
+    return name;
+}
 
 /// seq == 2n: holds sample n. Odd: the writer is inside the slot.
 template <typename T>
@@ -62,23 +95,32 @@ template <typename T>
     return reinterpret_cast<RingSlot<T>*>(static_cast<std::byte*>(mem) + sizeof(RingHeader));
 }
 
-template <typename T>
-[[nodiscard]] const RingSlot<T>* ring_slots(const void* mem) noexcept {
-    return reinterpret_cast<const RingSlot<T>*>(static_cast<const std::byte*>(mem) +
-                                                sizeof(RingHeader));
+/// sizeof(RingSlot<T>) for a T of `element_size` bytes.
+[[nodiscard]] constexpr std::size_t slot_stride(std::size_t element_size) noexcept {
+    const std::size_t used = 8 + (element_size + 7) / 8 * 8;
+    return (used + kCacheLine - 1) / kCacheLine * kCacheLine;
 }
 
 /// Builds an empty ring in `mem` (ring_size<T>(capacity) bytes, cache-line
-/// aligned) and then sets `initialized`.
+/// aligned) and then sets `magic`.
 template <typename T>
-void init_ring(void* mem, std::size_t capacity) {
+void init_ring(void* mem, std::size_t capacity, std::string_view topic = {}) {
+    static_assert(sizeof(RingSlot<T>) == slot_stride(sizeof(T)));
     auto* header = std::construct_at(static_cast<RingHeader*>(mem));
     header->element_size = static_cast<std::uint32_t>(sizeof(T));
     header->capacity = capacity;
+    topic.copy(header->topic.data(), kMaxTopicName);
+    type_name<T>().copy(header->type.data(), kMaxTypeName);
     for (std::size_t i = 0; i < capacity; ++i) {
         std::construct_at(ring_slots<T>(mem) + i);
     }
-    header->initialized.store(true, std::memory_order_release);
+    header->magic.store(kRingMagic, std::memory_order_release);
+}
+
+/// Bytes of the element that word `i` of its slot holds.
+[[nodiscard]] constexpr std::size_t word_bytes(std::size_t element_size, std::size_t i) noexcept {
+    const std::size_t left = element_size - i * 8;
+    return left < 8 ? left : 8;
 }
 
 /// The only writer of a ring. Not thread-safe.
@@ -104,17 +146,12 @@ public:
         const auto* src = reinterpret_cast<const std::byte*>(&value);
         for (std::size_t i = 0; i < RingSlot<T>::kWords; ++i) {
             std::uint64_t word = 0;
-            std::memcpy(&word, src + i * 8, chunk(i));
+            std::memcpy(&word, src + i * 8, word_bytes(sizeof(T), i));
             slot.words[i].store(word, std::memory_order_release);
         }
         slot.seq.store(2 * n, std::memory_order_release);
         header_->published.store(n, std::memory_order_release);
         header_->wake.store(static_cast<std::uint32_t>(n), std::memory_order_release);
-    }
-
-    [[nodiscard]] static constexpr std::size_t chunk(std::size_t i) noexcept {
-        const std::size_t left = sizeof(T) - i * 8;
-        return left < 8 ? left : 8;
     }
 
 private:
@@ -130,18 +167,32 @@ enum class ReadResult {
     Skipped, // the newest sample; older ones were overwritten
 };
 
+/// Element size known at compile time.
+template <std::size_t N>
+struct FixedSize {
+    [[nodiscard]] static constexpr std::size_t bytes() noexcept { return N; }
+};
+
+/// Element size read from the ring's header.
+struct RuntimeSize {
+    std::size_t n;
+    [[nodiscard]] std::size_t bytes() const noexcept { return n; }
+};
+
 /// One reader's view of a ring. Starts after the samples already published.
 /// Not thread-safe; use one reader per thread.
-template <typename T>
-class RingReader {
+template <typename Size>
+class ByteRingReader {
 public:
-    explicit RingReader(const void* mem) noexcept
-        : header_(static_cast<const RingHeader*>(mem)),
-          slots_(ring_slots<T>(mem)),
+    explicit ByteRingReader(const void* mem, Size size = {}) noexcept
+        : size_(size),
+          header_(static_cast<const RingHeader*>(mem)),
+          slots_(static_cast<const std::byte*>(mem) + sizeof(RingHeader)),
           mask_(header_->capacity - 1),
           next_(header_->published.load(std::memory_order_acquire) + 1) {}
 
-    [[nodiscard]] ReadResult try_read(T& out) noexcept {
+    /// `out` has room for one element.
+    [[nodiscard]] ReadResult try_read(std::byte* out) noexcept {
         // Bounded: a writer that keeps lapping us must not trap the caller.
         for (int attempt = 0; attempt < kMaxAttempts; ++attempt) {
             const std::uint64_t newest = header_->published.load(std::memory_order_acquire);
@@ -179,25 +230,42 @@ private:
     }
 
     /// Copies sample n; false if the slot no longer held it throughout.
-    [[nodiscard]] bool copy(std::uint64_t n, T& out) const noexcept {
-        const RingSlot<T>& slot = slots_[(n - 1) & mask_];
-        if (slot.seq.load(std::memory_order_acquire) != 2 * n) {
+    [[nodiscard]] bool copy(std::uint64_t n, std::byte* out) const noexcept {
+        // A RingSlot: its sequence number, then the words of the element.
+        const auto* slot = reinterpret_cast<const std::atomic<std::uint64_t>*>(
+            slots_ + ((n - 1) & mask_) * slot_stride(size_.bytes()));
+        if (slot->load(std::memory_order_acquire) != 2 * n) {
             return false;
         }
-        auto* dst = reinterpret_cast<std::byte*>(&out);
-        for (std::size_t i = 0; i < RingSlot<T>::kWords; ++i) {
-            const std::uint64_t word = slot.words[i].load(std::memory_order_acquire);
-            std::memcpy(dst + i * 8, &word, RingWriter<T>::chunk(i));
+        for (std::size_t i = 0; i * 8 < size_.bytes(); ++i) {
+            const std::uint64_t word = slot[1 + i].load(std::memory_order_acquire);
+            std::memcpy(out + i * 8, &word, word_bytes(size_.bytes(), i));
         }
-        return slot.seq.load(std::memory_order_relaxed) == 2 * n;
+        return slot->load(std::memory_order_relaxed) == 2 * n;
     }
 
+    [[no_unique_address]] Size size_;
     const RingHeader* header_;
-    const RingSlot<T>* slots_;
+    const std::byte* slots_;
     std::uint64_t mask_;
     std::uint64_t next_;
     std::uint64_t dropped_ = 0;
     bool skipped_ = false;
+};
+
+/// ByteRingReader for elements of type T.
+template <typename T>
+class RingReader : public ByteRingReader<FixedSize<sizeof(T)>> {
+    static_assert(std::is_trivially_copyable_v<T>,
+                  "ihrs::ipc: ring payloads must be trivially copyable");
+    using Base = ByteRingReader<FixedSize<sizeof(T)>>;
+
+public:
+    explicit RingReader(const void* mem) noexcept : Base(mem) {}
+
+    [[nodiscard]] ReadResult try_read(T& out) noexcept {
+        return Base::try_read(reinterpret_cast<std::byte*>(&out));
+    }
 };
 
 } // namespace ihrs::ipc::detail

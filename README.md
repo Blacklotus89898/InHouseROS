@@ -98,7 +98,7 @@ flowchart TD
 | [`libs/transport`](libs/transport/README.md) | TCP, UDP and optional WebRTC |
 | [`libs/bridge`](libs/bridge/README.md) | Forwards topics to and from shared memory and UDP |
 | [`libs/algo`](libs/algo/README.md) | A*, RRT, PID, MPC, Kalman and particle filters, arm kinematics, and more |
-| [`apps`](apps/README.md) | The `bridge` tool and the demos |
+| [`apps`](apps/README.md) | The `ihrs topic` and `bridge` tools, and the demos |
 | `bench` | [Benchmarks](docs/benchmarks.md) |
 | `tests` | GoogleTest suites, one folder per library |
 | [`docs`](docs/README.md) | Architecture, decisions, roadmap |

@@ -47,6 +47,10 @@ case Recv::Disconnected: break; // nothing new, and the publisher is gone
 }
 ```
 
+Pass the topic name as a third argument to have it shown by
+[`ihrs topic list`](../../apps/README.md#ihrs-topic). To find and read rings from your
+own tool, see `ihrs/ipc/ring_info.hpp`.
+
 How it works: [design](../../docs/design/shm-ring-buffer.md). How fast it is:
 [benchmarks](../../docs/benchmarks.md). The sections below describe the two
 older APIs.

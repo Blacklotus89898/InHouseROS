@@ -26,6 +26,7 @@ gtest_discover_tests(ihrs_transport_tests TIMEOUT 60)
 add_executable(ihrs_ipc_tests
     ipc/test_shm.cpp
     ipc/test_shm_ring.cpp
+    ipc/test_ring_info.cpp
 )
 target_link_libraries(ihrs_ipc_tests PRIVATE ihrs::ipc GTest::gtest_main)
 gtest_discover_tests(ihrs_ipc_tests TIMEOUT 60)
@@ -47,3 +48,14 @@ add_executable(ihrs_algo_tests
 )
 target_link_libraries(ihrs_algo_tests PRIVATE ihrs::algo GTest::gtest_main)
 gtest_discover_tests(ihrs_algo_tests TIMEOUT 60)
+
+# Tool tests
+add_executable(ihrs_tool_tests tools/test_field_format.cpp)
+target_include_directories(ihrs_tool_tests PRIVATE ${PROJECT_SOURCE_DIR}/apps/tools)
+target_link_libraries(ihrs_tool_tests PRIVATE ihrs::ipc GTest::gtest_main)
+if(TARGET ihrs)
+  target_sources(ihrs_tool_tests PRIVATE tools/test_ihrs_tool.cpp)
+  target_compile_definitions(ihrs_tool_tests PRIVATE IHRS_TOOL="$<TARGET_FILE:ihrs>")
+  add_dependencies(ihrs_tool_tests ihrs)
+endif()
+gtest_discover_tests(ihrs_tool_tests TIMEOUT 60)

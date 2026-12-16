@@ -11,6 +11,7 @@ endfunction()
 
 # --- Tools ------------------------------------------------------------------
 ihrs_add_app(tools/bridge.cpp ihrs::bridge)
+ihrs_add_app(tools/ihrs.cpp ihrs::ipc)
 
 # --- Core: in-process pub/sub -----------------------------------------------
 ihrs_add_app(demos/core/odometry_node.cpp ihrs::core)
