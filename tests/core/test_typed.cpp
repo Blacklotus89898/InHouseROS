@@ -1,6 +1,5 @@
 #include <ihrs/core/context.hpp>
 #include <ihrs/core/executor.hpp>
-#include <ihrs/core/publisher.hpp>
 #include <ihrs/core/typed.hpp>
 #include <ihrs/core/type_support.hpp>
 
@@ -176,9 +175,8 @@ TEST(TypedTest, ForeignUntypedMessagesAreIgnored) {
   auto sub = node.create_subscriber<ImuSample>("/mixed", [&](const ImuSample&) { ++received; });
   auto pub = node.create_publisher<ImuSample>("/mixed");
 
-  // An untyped endpoint fires a foreign message onto the same topic:
-  Publisher legacy("/mixed", ctx);
-  legacy.publish(std::make_shared<Message>()); // not a TypedMessage<ImuSample>
+  // Code that uses the broker directly can put anything on the topic:
+  ctx.broker().publish("/mixed", std::make_shared<Message>());
 
   pub->publish(ImuSample{});
   ctx.broker().spinOnce();

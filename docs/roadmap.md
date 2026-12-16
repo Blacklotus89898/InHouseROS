@@ -18,8 +18,9 @@ The only list of planned work. Decisions are in [`adr/`](adr/README.md).
 
 ## Next, in order
 
-1. [ ] **API cleanup.** Remove the string shared-memory classes and the untyped
-   `Publisher`/`Subscriber`; decide whether the ring replaces `GenericSHM*`; use one naming style; add install and export rules.
+1. [ ] **API cleanup.** The string shared-memory classes and the untyped
+   `Publisher`/`Subscriber` are gone ([ADR 0014](adr/0014-typed-api-only.md)). Left: decide
+   whether the ring replaces `GenericSHM*`, use one naming style, add install and export rules.
 2. [ ] **v1.0** once the public API is stable.
 
 ## Known gaps
@@ -30,7 +31,6 @@ The only list of planned work. Decisions are in [`adr/`](adr/README.md).
 - UDP packets and latest-value segments carry no type or version tag. Rings check the
   element size only; their type name is for display.
 - `ihrs topic` sees shared-memory rings only, not topics that stay inside one process.
-- The string shared-memory classes install process-wide signal handlers.
 - `ihrs::algo` has tests for math and PID only, and uses relaxed warnings.
 - CI does not build the ZeroMQ, MQTT or WebRTC code.
 

@@ -17,7 +17,7 @@ ihrs_add_app(tools/ihrs.cpp ihrs::ipc)
 ihrs_add_app(demos/core/odometry_node.cpp ihrs::core)
 
 # --- IPC: shared memory -----------------------------------------------------
-foreach(demo shm_demo shm_publisher shm_subscriber
+foreach(demo shm_publisher shm_subscriber
              generic_shm_pub generic_shm_sub generic_shm_pubsub dual_shm_pubsub)
   ihrs_add_app(demos/ipc/${demo}.cpp ihrs::ipc)
 endforeach()

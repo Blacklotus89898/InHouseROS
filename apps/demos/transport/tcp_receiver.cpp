@@ -1,36 +1,29 @@
+// Publishes messages received over TCP to the shared-memory ring /my_shm2.
+// Serves one sender, then exits.
+#include "../text_demo.hpp"
+
+#include <ihrs/ipc/shm_ring.hpp>
 #include <ihrs/transport/tcp_receiver.hpp>
-#include <ihrs/ipc/shm_publisher.hpp>
+
+#include <cstring>
 #include <iostream>
 #include <string>
-#include <thread>
-#include <memory>
-
-using namespace ihrs::ipc;
-using namespace ihrs::transport;
 
 int main() {
-    const char* shm_name = "/my_shm2";
-    size_t shm_size = 1024;
+    ihrs::ipc::ShmRingPublisher<Text64> pub("/my_shm2", 16, "/text_from_tcp");
 
-    auto latest_tcp_message = std::make_shared<std::string>("");
-
-    // Start the TCP receiver in a separate thread
-    TCPReceiver receiver(9001, [latest_tcp_message](const std::string& msg) {
-        std::cout << "[TCPReceiver] Received: " << msg << std::endl;
-        *latest_tcp_message = msg;
+    // TCP is a stream: a callback may bring part of a message, or several.
+    std::string buffer;
+    ihrs::transport::TCPReceiver receiver(9001, [&](const std::string& bytes) {
+        buffer += bytes;
+        while (buffer.size() >= sizeof(Text64)) {
+            Text64 msg;
+            std::memcpy(&msg, buffer.data(), sizeof(msg));
+            msg.text[sizeof(msg.text) - 1] = '\0'; // do not trust the network
+            buffer.erase(0, sizeof(msg));
+            std::cout << "received: " << msg.text << std::endl;
+            pub.publish(msg);
+        }
     });
-
-    std::thread tcp_thread([&receiver]() {
-        receiver.run();  // Blocking call that accepts clients and reads messages
-    });
-
-    // Shared memory publisher callback pulls the latest TCP message
-    SharedMemoryPublisher pub(shm_name, shm_size, [latest_tcp_message](int) {
-        return *latest_tcp_message;
-    });
-
-    pub.run();  // Blocking call that writes repeatedly to shared memory
-
-    tcp_thread.join();
-    return 0;
+    receiver.run(); // until the sender disconnects
 }

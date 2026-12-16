@@ -19,6 +19,7 @@ change a decision, write a new ADR and mark the old one superseded.
 | [0011](0011-wake-the-executor-on-publish.md) | Wake the executor when a message is published | Accepted |
 | [0012](0012-executor-waits-on-shared-memory.md) | Let the executor sleep on shared memory directly | Accepted |
 | [0013](0013-find-topics-through-ring-headers.md) | Find topics by reading the headers of shared-memory rings | Accepted |
+| [0014](0014-typed-api-only.md) | Keep one typed API and remove the string and untyped ones | Accepted |
 
 ADRs 0004–0009 record decisions made in September 2026 and were written down
 later, so their dates are older than 0001–0003.

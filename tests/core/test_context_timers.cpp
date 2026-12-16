@@ -1,40 +1,33 @@
 #include <ihrs/core/context.hpp>
 #include <ihrs/core/executor.hpp>
-#include <ihrs/core/message.hpp>
-#include <ihrs/core/publisher.hpp>
-#include <ihrs/core/subscriber.hpp>
+#include <ihrs/core/typed.hpp>
 
 #include <gtest/gtest.h>
 #include <atomic>
 #include <chrono>
-#include <string>
 #include <thread>
 
 using namespace ihrs::core;
 
-namespace {
-struct StringMsg : Message {
-  explicit StringMsg(std::string v) : value(std::move(v)) {}
-  std::string value;
-};
-} // namespace
-
 TEST(ContextTest, LocalContextIsIsolatedFromGlobal) {
   Context local;
+  const auto local_node = local.create_node("local");
+  const auto global_node = Context::global().create_node("global");
   int local_calls = 0;
   int global_calls = 0;
 
-  Subscriber local_sub("iso/topic", [&](MessagePtr) { ++local_calls; }, local);
-  Subscriber global_sub("iso/topic", [&](MessagePtr) { ++global_calls; }); // global context
+  const auto local_sub = local_node.create_subscriber<int>("/iso", [&](const int&) { ++local_calls; });
+  const auto global_sub =
+      global_node.create_subscriber<int>("/iso", [&](const int&) { ++global_calls; });
 
-  Publisher local_pub("iso/topic", local);
-  local_pub.publish(std::make_shared<StringMsg>("m"));
+  local_node.create_publisher<int>("/iso")->publish(1);
   local.broker().spinOnce();
+  Broker::instance().spinOnce();
   EXPECT_EQ(local_calls, 1);
   EXPECT_EQ(global_calls, 0);
 
-  Publisher global_pub("iso/topic");
-  global_pub.publish(std::make_shared<StringMsg>("m"));
+  global_node.create_publisher<int>("/iso")->publish(1);
+  local.broker().spinOnce();
   Broker::instance().spinOnce();
   EXPECT_EQ(local_calls, 1);
   EXPECT_EQ(global_calls, 1);
@@ -42,13 +35,12 @@ TEST(ContextTest, LocalContextIsIsolatedFromGlobal) {
 
 TEST(ContextTest, ExecutorUsesContextBroker) {
   Context local;
+  const auto node = local.create_node("n");
   int received = 0;
+  const auto sub = node.create_subscriber<int>("/ctx", [&](const int&) { ++received; });
 
-  Subscriber sub("ctx/topic", [&](MessagePtr) { ++received; }, local);
-
-  Publisher pub("ctx/topic", local);
   Executor exec(local);
-  pub.publish(std::make_shared<StringMsg>("m"));
+  node.create_publisher<int>("/ctx")->publish(1);
 
   std::thread spinner([&] { exec.spin(200.0); });
   std::this_thread::sleep_for(std::chrono::milliseconds(50));

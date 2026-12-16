@@ -35,16 +35,16 @@ without it, `echo` prints hex.
 | Program | Shows |
 | :--- | :--- |
 | `odometry_node` | A node publishing its pose to a subscriber in the same process |
-| `shm_publisher`, `shm_subscriber` | Strings over shared memory; both take an optional segment name |
-| `shm_demo` | Two string publishers and two subscribers on one segment |
-| `generic_shm_pub`, `generic_shm_sub` | A typed struct over shared memory |
+| `shm_publisher`, `shm_subscriber` | Text over a shared-memory ring; both take an optional segment name |
+| `generic_shm_pub`, `generic_shm_sub` | The latest value of a struct over shared memory |
 | `generic_shm_pubsub` | The same, in one process |
 | `dual_shm_pubsub` | Two segments feeding each other |
 | `udp_receiver`, `udp_sender` | Typed topic over UDP; type lines in the sender |
 | `tcp_receiver`, `tcp_sender` | Shared memory relayed over TCP |
 | `zmq_demo_*`, `mqtt_demo_*`, `webrtc_*` | [Optional transports](../docs/guides/optional-transports.md) |
 
-The TCP relay uses four terminals, started in this order:
+The TCP relay uses four terminals, started in this order.
+Stopping the publisher ends the sender and the receiver too:
 
 ```bash
 shm_publisher            # writes /my_shm
