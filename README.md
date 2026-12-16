@@ -51,7 +51,7 @@ int main() {
         pub->publish({1.0, 2.0, 0.0});
     });
     (void)timer;       // id, only needed to cancel
-    exec.spin(100.0);  // timer rate in Hz; blocks until stop()
+    exec.spin(100.0);  // rate of Node::on_update() in Hz; blocks until stop()
 }
 ```
 

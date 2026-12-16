@@ -19,7 +19,7 @@ namespace ihrs::core {
 ///
 /// Each cycle, in order: run due timers, dispatch pending broker messages,
 /// then call Node::on_update(dt) on every node. Until the next cycle the loop
-/// sleeps, and wakes only to dispatch new messages or to stop.
+/// sleeps, and wakes only for new messages, due timers or stop().
 ///
 /// The Executor does not own its nodes; they must outlive spin(). It must not
 /// outlive its Context.
@@ -47,18 +47,19 @@ public:
     /// Registers a node and calls its on_init(). Null pointers are ignored.
     void add_node(Node* node);
 
-    /// Runs until stop() is called. `hz` (> 0) is the rate of timers and
-    /// Node::on_update(); messages do not wait for it. A late cycle does not
+    /// Runs until stop() is called. `hz` (> 0) is the rate of
+    /// Node::on_update(); messages and timers do not wait for it. A late cycle does not
     /// delay the following ones, and missed cycles are not made up for.
     void spin(double hz);
 
-    /// Requests the loop to exit; safe to call from any thread and from
-    /// inside node/timer callbacks. Does not wait for spin() to return.
-    void stop();
+    /// Requests the loop to exit; safe to call from any thread, from inside
+    /// node/timer callbacks and from a signal handler. Does not wait for
+    /// spin() to return.
+    void stop() noexcept;
 
-    /// Registers a periodic callback. A timer fires at most once per
-    /// executor cycle, so its resolution is bounded by the spin rate.
-    /// Returns an id usable with cancel_timer().
+    /// Registers a periodic callback, independent of the spin rate. Throws
+    /// std::invalid_argument if `period` is not positive. Returns an id usable
+    /// with cancel_timer().
     [[nodiscard]] TimerId add_timer(std::chrono::duration<double> period, TimerCallback cb);
 
     /// Removes a timer. Safe to call from inside a timer callback.
@@ -74,7 +75,8 @@ private:
         bool cancelled = false;
     };
 
-    void run_timers(const std::chrono::steady_clock::time_point& now);
+    /// Runs the timers due at `now`. Returns when the next one is due.
+    std::chrono::steady_clock::time_point run_timers(std::chrono::steady_clock::time_point now);
 
     Broker& broker_;
     std::atomic<bool> running_{true};

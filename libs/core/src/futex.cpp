@@ -68,7 +68,9 @@ void futex_wait_any(std::span<const FutexWait> waits,
 }
 
 void futex_wake_shared(std::atomic<std::uint32_t>& word) noexcept {
+  const int saved = errno; // may run in a signal handler
   ::syscall(SYS_futex, &word, FUTEX_WAKE, INT_MAX, nullptr, nullptr, 0);
+  errno = saved;
 }
 
 } // namespace ihrs::core::detail

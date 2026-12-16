@@ -174,23 +174,26 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    D{"sleep until\nmessage, cycle or stop()"}
+    D{"sleep until\nmessage, timer, cycle or stop()"}
     D -- "cycle due" --> T["run due timers"]
     T --> B["Broker::spin_once()\ndispatch messages"]
     B --> C["Node::on_update(dt)\nfor every node"]
     C --> D
+    D -- "timer due" --> R["run due timers"]
+    R --> M
     D -- "message" --> M["Broker::spin_once()\ndispatch messages"]
     M --> D
     D -- "stop()" --> E["return"]
 ```
 
 Messages are dispatched as they arrive; the rate given to `spin(hz)` applies only to
-timers and `on_update()` ([ADR 0011](adr/0011-wake-the-executor-on-publish.md)). One
+`on_update()` ([ADR 0011](adr/0011-wake-the-executor-on-publish.md),
+[ADR 0016](adr/0016-timers-and-stop-do-not-wait.md)). One
 wake-up dispatches one batch, so a busy topic cannot hold up the cycle.
 
 `stop()` clears an atomic flag and wakes the loop through the broker's futex
-word, so a 1 Hz loop stops at once. It can be called from any thread, including
-from inside a callback.
+word, so a 1 Hz loop stops at once. It takes no lock and can be called from any thread,
+a callback or a signal handler.
 
 ### 3.4 Typed topic API and bridges
 
