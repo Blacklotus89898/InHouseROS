@@ -17,6 +17,7 @@ change a decision, write a new ADR and mark the old one superseded.
 | [0009](0009-optional-dependencies-compile-out.md) | Keep dependencies optional and compile them out when missing | Accepted |
 | [0010](0010-shm-ring-buffer.md) | Add a lock-free ring buffer for shared memory | Accepted |
 | [0011](0011-wake-the-executor-on-publish.md) | Wake the executor when a message is published | Accepted |
+| [0012](0012-executor-waits-on-shared-memory.md) | Let the executor sleep on shared memory directly | Accepted |
 
 ADRs 0004–0009 record decisions made in September 2026 and were written down
 later, so their dates are older than 0001–0003.

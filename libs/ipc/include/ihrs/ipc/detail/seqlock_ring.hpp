@@ -161,6 +161,11 @@ public:
         return ReadResult::None;
     }
 
+    /// Whether a sample this reader has not seen was published.
+    [[nodiscard]] bool has_new() const noexcept {
+        return header_->published.load(std::memory_order_acquire) >= next_;
+    }
+
     /// Samples overwritten before this reader got to them.
     [[nodiscard]] std::uint64_t dropped() const noexcept { return dropped_; }
 

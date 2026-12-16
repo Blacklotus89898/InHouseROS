@@ -6,6 +6,7 @@ The only list of planned work. Decisions are in [`adr/`](adr/README.md).
 
 - [x] In-process pub/sub: bounded queue, RAII subscriptions, timers, prompt stop
 - [x] Executor that wakes on messages ([ADR 0011](adr/0011-wake-the-executor-on-publish.md))
+- [x] One thread wake-up per message between processes ([ADR 0012](adr/0012-executor-waits-on-shared-memory.md))
 - [x] Typed topics with compile-time payload checks
 - [x] Shared-memory pub/sub with crash recovery
 - [x] Lock-free shared-memory ring buffer ([design](design/shm-ring-buffer.md))

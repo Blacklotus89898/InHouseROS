@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -16,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "ihrs/core/event_source.hpp"
 #include "ihrs/core/message.hpp"
 
 namespace ihrs::core {
@@ -33,6 +33,10 @@ public:
 /// subscriber, and spinOnce() executes all pending tasks on the calling
 /// thread. This mirrors the single-threaded executor model used by ROS:
 /// callbacks never run concurrently with each other inside one process.
+///
+/// Two things work differently. A direct subscriber runs inside publish(), on
+/// the publishing thread. An EventSource brings in work from outside the
+/// process; spinOnce() serves it before the queue.
 ///
 /// Queue bounds: each broker bounds the number of pending tasks
 /// (default kDefaultMaxPending). When the bound is reached, the oldest
@@ -64,6 +68,12 @@ public:
   /// The same callback may be registered multiple times (distinct tokens).
   [[nodiscard]] Token subscribe(const std::string& topic, Callback cb);
 
+  /// Registers a callback that runs inside publish(), on the publisher's
+  /// thread, without passing through the queue. It must be quick and
+  /// thread-safe. After unsubscribe() from another thread, one call that
+  /// already started may still finish.
+  [[nodiscard]] Token subscribeDirect(const std::string& topic, Callback cb);
+
   /// Removes a previously subscribed callback. Unknown tokens are ignored.
   void unsubscribe(const std::string& topic, Token token);
 
@@ -71,7 +81,16 @@ public:
   /// Null messages are ignored. Non-copyable through the queue boundary.
   void publish(const std::string& topic, MessagePtr msg);
 
-  /// Dispatches all pending tasks on the calling thread, oldest first.
+  /// Serves an outside source from spinOnce(), and lets an executor sleep on
+  /// it. Where the kernel cannot wait for several events, a helper thread per
+  /// source wakes the executor instead.
+  void addSource(std::shared_ptr<EventSource> source);
+
+  /// Removes a source. A dispatch() running on another thread may still finish.
+  void removeSource(const std::shared_ptr<EventSource>& source);
+
+  /// Serves the sources, then dispatches all pending tasks on the calling
+  /// thread, oldest first.
   void spinOnce();
 
   /// Number of tasks enqueued but not yet dispatched.
@@ -97,12 +116,17 @@ public:
   /// The bound hash for a topic, or nullopt if unbound.
   [[nodiscard]] std::optional<std::uint64_t> topic_type(const std::string& topic) const;
 
+  ~Broker();
+
 private:
-  Broker() = default;
+  Broker();
   friend class Context;  // only Context may construct a broker
   friend class Executor; // sleeps on the queue
 
-  /// Blocks until a task is pending, `running` is false or `deadline` passes.
+  Token addSubscription(const std::string& topic, Callback cb, bool direct);
+
+  /// Blocks until a task is pending, a source needs service, `running` is
+  /// false or `deadline` passes. May return early.
   void waitForWork(std::chrono::steady_clock::time_point deadline,
                    const std::atomic<bool>& running);
 
@@ -112,9 +136,11 @@ private:
   /// Shared between the subscriber list and queued tasks; `alive` is
   /// cleared on unsubscribe so stale queued tasks are skipped.
   struct Subscription {
-    Subscription(Token token, Callback callback) : id(token), cb(std::move(callback)) {}
+    Subscription(Token token, Callback callback, bool run_in_publish)
+        : id(token), cb(std::move(callback)), direct(run_in_publish) {}
     Token id;
     Callback cb;
+    bool direct;
     std::atomic<bool> alive{true};
   };
   using SubscriptionPtr = std::shared_ptr<Subscription>;
@@ -129,14 +155,20 @@ private:
     std::size_t refs;
   };
 
+  using SourceList = std::vector<std::shared_ptr<EventSource>>;
+  class Relay; // helper thread for kernels without futex_waitv()
+
   mutable std::mutex mutex_;
-  std::condition_variable work_cv_; // with mutex_: queue_ grew, or wakeWaiters()
+  std::atomic<std::uint32_t> wake_word_{0}; // changes, under mutex_, to end a wait
+  int sleepers_ = 0;                        // threads in waitForWork()
+  std::shared_ptr<const SourceList> sources_; // replaced, never modified
   std::unordered_map<std::string, std::vector<SubscriptionPtr>> subscribers_;
   std::deque<Task> queue_;
   std::unordered_map<std::string, TypeBinding> type_bindings_;
   Token next_token_ = 1;
   std::size_t max_pending_ = kDefaultMaxPending;
   std::size_t dropped_ = 0;
+  std::unordered_map<EventSource*, std::unique_ptr<Relay>> relays_; // last: they use the rest
 };
 
 } // namespace ihrs::core
