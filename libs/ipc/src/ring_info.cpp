@@ -19,10 +19,11 @@ std::string text(const std::array<char, N>& chars) {
 
 } // namespace
 
-RawRingSubscriber::RawRingSubscriber(std::string segment, std::chrono::milliseconds attach_timeout)
-    : RingSubscriberBase(std::move(segment), attach_timeout, [](std::size_t element_size) {
-          return detail::RuntimeSize{element_size};
-      }) {}
+RawRingSubscriber::RawRingSubscriber(std::string segment, std::chrono::milliseconds attach_timeout,
+                                     Start start)
+    : RingSubscriberBase(
+          std::move(segment), attach_timeout,
+          [](std::size_t element_size) { return detail::RuntimeSize{element_size}; }, start) {}
 
 Recv RawRingSubscriber::receive(std::vector<std::byte>& out, std::chrono::nanoseconds timeout) {
     out.resize(reader().element_size());

@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 /// `text` with everything but printable ASCII replaced by '.', so that data
@@ -45,8 +46,10 @@ public:
     /// Size of the struct, with its padding.
     [[nodiscard]] std::size_t size() const noexcept { return size_; }
 
-    /// The values, separated by spaces. Throws if `sample` is not size() bytes.
-    [[nodiscard]] std::string print(const std::vector<std::byte>& sample) const {
+    /// The values, separated by spaces. `digits` is the most significant digits
+    /// of f32 and f64; 0 prints them exactly. Throws if `sample` is not size() bytes.
+    [[nodiscard]] std::string print(const std::vector<std::byte>& sample,
+                                    int digits = 0) const {
         if (sample.size() != size_) {
             throw std::invalid_argument("the format describes " + std::to_string(size_) +
                                         " bytes, but a sample has " +
@@ -56,14 +59,14 @@ public:
         for (const Field& f : fields_) {
             for (std::size_t i = 0; i < f.count; ++i) {
                 out += out.empty() ? "" : " ";
-                out += f.print(sample.data() + f.offset + i * f.size, f.size);
+                out += f.print(sample.data() + f.offset + i * f.size, f.size, digits);
             }
         }
         return out;
     }
 
 private:
-    using Print = std::string (*)(const std::byte*, std::size_t);
+    using Print = std::string (*)(const std::byte*, std::size_t, int digits);
 
     struct Field {
         std::size_t size;
@@ -80,15 +83,24 @@ private:
     }
 
     template <typename T>
-    static std::string print_number(const std::byte* data, std::size_t) {
+    static std::string print_number(const std::byte* data, std::size_t,
+                                    [[maybe_unused]] int digits) {
         T value;
         std::memcpy(&value, data, sizeof(T));
         char text[32]; // the shortest form of any double fits
+        if constexpr (std::is_floating_point_v<T>) {
+            if (digits > 0) {
+                const auto end = std::to_chars(std::begin(text), std::end(text), value,
+                                               std::chars_format::general, std::min(digits, 17))
+                                     .ptr;
+                return {text, end};
+            }
+        }
         const auto end = std::to_chars(std::begin(text), std::end(text), value).ptr;
         return {text, end};
     }
 
-    static std::string print_text(const std::byte* data, std::size_t size) {
+    static std::string print_text(const std::byte* data, std::size_t size, int) {
         const std::string_view all(reinterpret_cast<const char*>(data), size);
         return '"' + printable(all.substr(0, all.find('\0'))) + '"';
     }
@@ -171,4 +183,17 @@ inline std::string hex_dump(const std::vector<std::byte>& data) {
         out += " |" + printable(text) + "|\n";
     }
     return out;
+}
+
+/// The first `most` bytes in hex, with "..." if there are more.
+inline std::string hex_bytes(const std::vector<std::byte>& data, std::size_t most) {
+    static constexpr std::string_view kDigits = "0123456789abcdef";
+    std::string out;
+    for (std::size_t i = 0; i < std::min(most, data.size()); ++i) {
+        const auto byte = std::to_integer<unsigned>(data[i]);
+        out += i == 0 ? "" : " ";
+        out += kDigits[byte >> 4];
+        out += kDigits[byte & 0xf];
+    }
+    return data.size() > most ? out + " ..." : out;
 }
