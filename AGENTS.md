@@ -37,7 +37,7 @@ libs/transport/   TCP/UDP, optional WebRTC target             → ihrs::transpor
 libs/bridge/      typed SHM ↔ core ↔ UDP bridge (header-only) → ihrs::bridge
 libs/algo/        algorithms (+ Eigen, SDL2 viz)              → ihrs::algo
 apps/             tools/ and demos/<lib>/; one .cpp per executable, same name
-bench/            ihrs_bench, plus an optional iceoryx2 comparison (Rust, not built by CMake)
+bench/            ihrs_bench, plus iceoryx2 (Rust) and ROS 2 comparisons, built separately
 tests/<lib>/      GTest unit tests, mirrored per library
 cmake/            shared CMake helpers (warning profiles)
 docs/             architecture, adr/, roadmap, design/, guides/, history/
