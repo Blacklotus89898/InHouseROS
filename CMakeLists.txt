@@ -26,11 +26,13 @@ option(IHRS_BUILD_EXAMPLES "Build library examples" ON)
 option(IHRS_BUILD_APPS     "Build applications and tools" ON)
 option(IHRS_BUILD_TESTS    "Build unit tests" ON)
 option(IHRS_BUILD_BENCH    "Build benchmarks" ON)
+option(IHRS_INSTALL        "Add install rules" ${PROJECT_IS_TOP_LEVEL})
 option(IHRS_WITH_ZMQ       "Enable ZeroMQ transport" ON)
 option(IHRS_WITH_MQTT      "Enable MQTT transport" OFF)
 option(IHRS_WITH_WEBRTC    "Enable WebRTC transport" OFF)
 
 include(IhrsWarnings)
+include(IhrsInstall)
 
 # ---------------------------------------------------------------------------
 # Dependencies
@@ -58,6 +60,8 @@ add_subdirectory(libs/ipc)
 add_subdirectory(libs/transport)
 add_subdirectory(libs/bridge)
 add_subdirectory(libs/algo)
+
+ihrs_install_package() # everything above except ihrs::algo
 
 # ---------------------------------------------------------------------------
 # Applications & tests

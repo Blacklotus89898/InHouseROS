@@ -80,6 +80,21 @@ Then try a demo:
 All demos are listed in [`apps/`](apps/README.md). Other presets: `release`,
 `sanitize`, `tsan` and `minimal` (no apps or optional dependencies).
 
+## Use it in your project
+
+```bash
+cmake --preset release && cmake --build --preset release -j
+cmake --install build/release --prefix ~/.local   # or any other folder
+```
+
+```cmake
+find_package(InHouseROS REQUIRED)   # with -DCMAKE_PREFIX_PATH=$HOME/.local
+target_link_libraries(my_robot PRIVATE ihrs::bridge)
+```
+
+This installs `ihrs::core`, `ihrs::ipc`, `ihrs::transport`, `ihrs::bridge` and the
+`ihrs` tool, but not `ihrs::algo` or the optional transports.
+
 ## How it fits together
 
 ```mermaid

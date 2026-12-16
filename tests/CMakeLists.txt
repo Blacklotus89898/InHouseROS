@@ -59,3 +59,16 @@ if(TARGET ihrs)
   add_dependencies(ihrs_tool_tests ihrs)
 endif()
 gtest_discover_tests(ihrs_tool_tests TIMEOUT 60)
+
+# Installing, and using the installed package from another project
+if(IHRS_INSTALL)
+  add_test(NAME Install.UsableFromAnotherProject COMMAND ${CMAKE_COMMAND}
+      "-DBUILD_DIR=${PROJECT_BINARY_DIR}"
+      "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/install-test"
+      "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}"
+      "-DCXX_FLAGS=${CMAKE_CXX_FLAGS}"
+      "-DBUILD_TYPE=${CMAKE_BUILD_TYPE}"
+      "-DEXPECT_TOOL=${IHRS_BUILD_APPS}"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/install/run.cmake)
+  set_tests_properties(Install.UsableFromAnotherProject PROPERTIES TIMEOUT 120)
+endif()
