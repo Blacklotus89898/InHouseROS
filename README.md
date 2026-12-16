@@ -26,6 +26,15 @@ systems like ROS work by building one, so the code favours clarity.
 - **Written decisions.** Each design choice has a short
   [decision record](docs/adr/README.md) with the alternatives.
 
+## See it in use
+
+![A simulated robot drives around a square. Its controller is killed halfway, the robot stops, and it carries on once the controller is restarted.](docs/images/demo-robot.gif)
+
+The [demo robot](https://github.com/Blacklotus89898/ihrs-demo-robot) is a separate
+repository that uses the installed library. Its simulator, controller, planner and viewer
+are four programs that start in any order. Here the controller is killed with `kill -9`
+and started again.
+
 ## Example
 
 ```cpp
