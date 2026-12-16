@@ -30,23 +30,23 @@ public:
 /// Thread-safe in-process publish/subscribe broker.
 ///
 /// Subscriptions are asynchronous: publish() enqueues a task per matching
-/// subscriber, and spinOnce() executes all pending tasks on the calling
+/// subscriber, and spin_once() executes all pending tasks on the calling
 /// thread. This mirrors the single-threaded executor model used by ROS:
 /// callbacks never run concurrently with each other inside one process.
 ///
 /// Two things work differently. A direct subscriber runs inside publish(), on
 /// the publishing thread. An EventSource brings in work from outside the
-/// process; spinOnce() serves it before the queue.
+/// process; spin_once() serves it before the queue.
 ///
 /// Queue bounds: each broker bounds the number of pending tasks
 /// (default kDefaultMaxPending). When the bound is reached, the oldest
 /// pending task is dropped so publishers are never blocked by a slow
-/// consumer. Inspect droppedCount() to monitor back-pressure.
+/// consumer. Inspect dropped_count() to monitor back-pressure.
 ///
 /// Lifetime: unsubscribe() also cancels tasks already queued for that
 /// subscription, so a callback never runs after its unsubscribe() returns
 /// on the spinning thread (or from inside a callback). Unsubscribing from
-/// another thread while spinOnce() runs may still let one in-flight call
+/// another thread while spin_once() runs may still let one in-flight call
 /// finish; stop the executor first when destroying callback owners.
 class Broker {
 public:
@@ -72,7 +72,7 @@ public:
   /// thread, without passing through the queue. It must be quick and
   /// thread-safe. After unsubscribe() from another thread, one call that
   /// already started may still finish.
-  [[nodiscard]] Token subscribeDirect(const std::string& topic, Callback cb);
+  [[nodiscard]] Token subscribe_direct(const std::string& topic, Callback cb);
 
   /// Removes a previously subscribed callback. Unknown tokens are ignored.
   void unsubscribe(const std::string& topic, Token token);
@@ -81,27 +81,27 @@ public:
   /// Null messages are ignored. Non-copyable through the queue boundary.
   void publish(const std::string& topic, MessagePtr msg);
 
-  /// Serves an outside source from spinOnce(), and lets an executor sleep on
+  /// Serves an outside source from spin_once(), and lets an executor sleep on
   /// it. Where the kernel cannot wait for several events, a helper thread per
   /// source wakes the executor instead.
-  void addSource(std::shared_ptr<EventSource> source);
+  void add_source(std::shared_ptr<EventSource> source);
 
   /// Removes a source. A dispatch() running on another thread may still finish.
-  void removeSource(const std::shared_ptr<EventSource>& source);
+  void remove_source(const std::shared_ptr<EventSource>& source);
 
   /// Serves the sources, then dispatches all pending tasks on the calling
   /// thread, oldest first.
-  void spinOnce();
+  void spin_once();
 
   /// Number of tasks enqueued but not yet dispatched.
-  [[nodiscard]] std::size_t pendingCount() const;
+  [[nodiscard]] std::size_t pending_count() const;
 
   /// Total tasks dropped because the pending bound was exceeded.
-  [[nodiscard]] std::size_t droppedCount() const;
+  [[nodiscard]] std::size_t dropped_count() const;
 
   /// Changes the pending-task bound. Must not be called concurrently
-  /// with publish()/spinOnce().
-  void setMaxPending(std::size_t max_pending);
+  /// with publish()/spin_once().
+  void set_max_pending(std::size_t max_pending);
 
   /// --- Typed-topic registry (see type_support.hpp) --------------------
 
@@ -123,15 +123,15 @@ private:
   friend class Context;  // only Context may construct a broker
   friend class Executor; // sleeps on the queue
 
-  Token addSubscription(const std::string& topic, Callback cb, bool direct);
+  Token add_subscription(const std::string& topic, Callback cb, bool direct);
 
   /// Blocks until a task is pending, a source needs service, `running` is
   /// false or `deadline` passes. May return early.
-  void waitForWork(std::chrono::steady_clock::time_point deadline,
-                   const std::atomic<bool>& running);
+  void wait_for_work(std::chrono::steady_clock::time_point deadline,
+                     const std::atomic<bool>& running);
 
-  /// Makes every waitForWork() check its `running` flag again.
-  void wakeWaiters();
+  /// Makes every wait_for_work() check its `running` flag again.
+  void wake_waiters();
 
   /// Shared between the subscriber list and queued tasks; `alive` is
   /// cleared on unsubscribe so stale queued tasks are skipped.
@@ -160,7 +160,7 @@ private:
 
   mutable std::mutex mutex_;
   std::atomic<std::uint32_t> wake_word_{0}; // changes, under mutex_, to end a wait
-  int sleepers_ = 0;                        // threads in waitForWork()
+  int sleepers_ = 0;                        // threads in wait_for_work()
   std::shared_ptr<const SourceList> sources_; // replaced, never modified
   std::unordered_map<std::string, std::vector<SubscriptionPtr>> subscribers_;
   std::deque<Task> queue_;

@@ -14,7 +14,7 @@ namespace {
 
 class CounterNode : public Node {
 public:
-  void onUpdate(double /*dt*/) override { ++count; }
+  void on_update(double /*dt*/) override { ++count; }
   std::atomic<int> count{0};
 };
 
@@ -23,7 +23,7 @@ public:
 TEST(ExecutorTest, CallsNodeUpdateAtRequestedRate) {
   CounterNode node;
   Executor exec;
-  exec.addNode(&node);
+  exec.add_node(&node);
 
   std::thread spinner([&] { exec.spin(200.0); });
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -37,7 +37,7 @@ TEST(ExecutorTest, CallsNodeUpdateAtRequestedRate) {
 TEST(ExecutorTest, StopIsPromptEvenAtLowRates) {
   CounterNode node;
   Executor exec;
-  exec.addNode(&node);
+  exec.add_node(&node);
 
   std::thread spinner([&] { exec.spin(1.0); }); // 1 s cycle
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -54,7 +54,7 @@ TEST(ExecutorTest, StopIsPromptEvenAtLowRates) {
 
 TEST(ExecutorTest, IgnoreNullNodes) {
   Executor exec;
-  exec.addNode(nullptr); // must not crash
+  exec.add_node(nullptr); // must not crash
 
   std::thread spinner([&] { exec.spin(100.0); });
   exec.stop();
@@ -135,9 +135,9 @@ TEST(ExecutorTest, EndlessMessagesChangeNeitherUpdateNorTimerRate) {
   });
   CounterNode node;
   Executor exec(ctx);
-  exec.addNode(&node);
+  exec.add_node(&node);
   std::atomic<int> fired{0};
-  (void)exec.addTimer(1ms, [&] { ++fired; }); // shorter than the cycle
+  (void)exec.add_timer(1ms, [&] { ++fired; }); // shorter than the cycle
 
   pub->publish(Ping{0});
   const auto t0 = std::chrono::steady_clock::now();

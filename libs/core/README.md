@@ -7,8 +7,8 @@ delivers messages as they arrive and runs control loops at a fixed rate.
 ```mermaid
 flowchart LR
     PUB["Pub&lt;T&gt;\nodom topic"] -->|enqueue| BROKER["Broker\nbounded queue"]
-    BROKER -->|spinOnce| EXEC["Executor\nwakes on messages"]
-    EXEC -->|onUpdate dt, fixed rate| NODE["Node\nyour robot logic"]
+    BROKER -->|spin_once| EXEC["Executor\nwakes on messages"]
+    EXEC -->|on_update dt, fixed rate| NODE["Node\nyour robot logic"]
     SUB["Sub&lt;T&gt;\nRAII token"] -->|register| BROKER
     BROKER -->|callbacks| SUB
 ```
@@ -22,13 +22,13 @@ flowchart LR
 | `Broker` | Thread-safe topic registry + bounded pending queue (drop-oldest) |
 | `Pub<T>` | Publishes values of `T` on a topic; never blocks |
 | `Sub<T>` | RAII registration; destructor removes the callback safely |
-| `Node` | `onInit()` / `onUpdate(dt)` contract for executor-driven logic |
+| `Node` | `on_init()` / `on_update(dt)` contract for executor-driven logic |
 | `Executor` | Dispatches messages on arrival, runs timers and nodes at a fixed rate; prompt `stop()` |
 
 ## Semantics
 
 - **Delivery is asynchronous**: `publish()` only enqueues; callbacks run on
-  the thread that calls `Broker::spinOnce()` (usually the `Executor`
+  the thread that calls `Broker::spin_once()` (usually the `Executor`
   thread). One spinning thread ⇒ callbacks never race each other.
 - **Direct subscribers** (`create_direct_subscriber`) run inside `publish()` instead, on
   the publisher's thread. They suit short, thread-safe work such as handing a message to
@@ -36,7 +36,7 @@ flowchart LR
 - **Event sources** (`add_source`) let the executor sleep on something outside the
   process, such as a shared-memory ring, and serve it on its own thread.
 - **Back-pressure**: the pending queue is bounded (default 1024). When full,
-  the oldest task is dropped and `Broker::droppedCount()` increments.
+  the oldest task is dropped and `Broker::dropped_count()` increments.
   Inspect it in your telemetry if you care about message loss.
 - **Lifetime**: a `Sub<T>` must not outlive its callback's captures; a
   `Node` must outlive the `Executor` it was added to.

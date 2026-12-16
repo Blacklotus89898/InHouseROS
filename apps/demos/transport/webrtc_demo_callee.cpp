@@ -8,7 +8,7 @@ int main() {
     try {
         ihrs::transport::WebRTCCallee callee;
         callee.run();
-        callee.sendData("goodbye from callee");
+        callee.send_data("goodbye from callee");
     } catch (const std::exception& e) {
         std::cerr << "[Callee] Exception: " << e.what() << std::endl;
         return 1;

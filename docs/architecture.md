@@ -97,9 +97,9 @@ classDiagram
         +subscribe(topic, cb) Token
         +unsubscribe(topic, token) void
         +publish(topic, msg) void
-        +spinOnce() void
-        +pendingCount() size_t
-        +droppedCount() size_t
+        +spin_once() void
+        +pending_count() size_t
+        +dropped_count() size_t
         -subscribers_ : map
         -queue_ : deque of tasks
         -max_pending_ : size_t
@@ -117,23 +117,23 @@ classDiagram
     }
 
     class Executor {
-        +addNode(Node*) void
+        +add_node(Node*) void
         +spin(hz) void
-        +addTimer(period, cb) TimerId
+        +add_timer(period, cb) TimerId
         +stop() void
     }
 
     class Node {
         <<abstract>>
-        +onInit() void
-        +onUpdate(dt) void
+        +on_init() void
+        +on_update(dt) void
     }
 
     Message <|-- TypedMessage~T~
     Pub~T~ --> Broker : enqueue
     Sub~T~ --> Broker : register and remove
     Broker o-- Message : shared_ptr queue
-    Executor --> Broker : spinOnce
+    Executor --> Broker : spin_once
     Executor o-- Node : raw pointer
 ```
 
@@ -143,8 +143,8 @@ Key decisions:
 | :--- | :--- |
 | Broker is owned by a `Context` | `Context::global()` preserves the simple default; local contexts give isolation and DI for tests |
 | RAII `Sub<T>` with tokens | Destroying a subscriber can never leave a dangling callback |
-| Bounded queue, drop-oldest | A slow consumer can never block a high-rate publisher; drops are observable via `droppedCount()` |
-| Callbacks run in `spinOnce()` | Single-threaded execution per process — no callback races, like ROS 1 spin model |
+| Bounded queue, drop-oldest | A slow consumer can never block a high-rate publisher; drops are observable via `dropped_count()` |
+| Callbacks run in `spin_once()` | Single-threaded execution per process — no callback races, like ROS 1 spin model |
 | `Node` is a plain object | Executor stores a reference; lifetime is explicit and cheap |
 
 ### 3.2 Publish/subscribe sequence
@@ -160,14 +160,14 @@ sequenceDiagram
     P->>B: publish("odom", msg)
     B->>B: lock, find subscribers of "odom"
     B->>Q: enqueue 1 task per subscriber
-    Note over Q: if full: drop oldest,<br/>droppedCount()++
+    Note over Q: if full: drop oldest,<br/>dropped_count()++
     B-->>P: return (non-blocking)
 
     B-->>E: wake up
-    E->>B: spinOnce()
+    E->>B: spin_once()
     B->>B: lock, swap(queue_, local)
     B->>S: run callbacks (oldest first)
-    E->>E: if a cycle is due: Node::onUpdate(dt) for each node
+    E->>E: if a cycle is due: Node::on_update(dt) for each node
 ```
 
 ### 3.3 Executor cycle
@@ -176,16 +176,16 @@ sequenceDiagram
 flowchart LR
     D{"sleep until\nmessage, cycle or stop()"}
     D -- "cycle due" --> T["run due timers"]
-    T --> B["Broker::spinOnce()\ndispatch messages"]
-    B --> C["Node::onUpdate(dt)\nfor every node"]
+    T --> B["Broker::spin_once()\ndispatch messages"]
+    B --> C["Node::on_update(dt)\nfor every node"]
     C --> D
-    D -- "message" --> M["Broker::spinOnce()\ndispatch messages"]
+    D -- "message" --> M["Broker::spin_once()\ndispatch messages"]
     M --> D
     D -- "stop()" --> E["return"]
 ```
 
 Messages are dispatched as they arrive; the rate given to `spin(hz)` applies only to
-timers and `onUpdate()` ([ADR 0011](adr/0011-wake-the-executor-on-publish.md)). One
+timers and `on_update()` ([ADR 0011](adr/0011-wake-the-executor-on-publish.md)). One
 wake-up dispatches one batch, so a busy topic cannot hold up the cycle.
 
 `stop()` clears an atomic flag and wakes the loop through the broker's futex

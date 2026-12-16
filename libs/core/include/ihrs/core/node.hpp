@@ -5,8 +5,8 @@ namespace ihrs::core {
 /// Base class for units of robot behavior driven by an Executor.
 ///
 /// Contract:
-/// - onInit() is called once when the node is added to an Executor.
-/// - onUpdate(dt) is called periodically; dt is the requested cycle
+/// - on_init() is called once when the node is added to an Executor.
+/// - on_update(dt) is called periodically; dt is the requested cycle
 ///   period in seconds (not the measured elapsed time).
 ///
 /// Nodes are plain objects: the Executor stores a raw pointer, so a node
@@ -21,11 +21,11 @@ public:
   Node(Node&&) = default;
   Node& operator=(Node&&) = default;
 
-  /// Called once by Executor::addNode().
-  virtual void onInit() {}
+  /// Called once by Executor::add_node().
+  virtual void on_init() {}
 
   /// Called once per executor cycle with the requested period (seconds).
-  virtual void onUpdate(double /*dt*/) {}
+  virtual void on_update(double /*dt*/) {}
 };
 
 } // namespace ihrs::core

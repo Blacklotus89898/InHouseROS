@@ -105,7 +105,7 @@ private:
 
 /// Typed subscription for topic `topic` (RAII; see Pub for binding rules).
 ///
-/// The callback runs on the thread calling Broker::spinOnce() and receives
+/// The callback runs on the thread calling Broker::spin_once() and receives
 /// `const T&` valid only for the duration of the call. Messages of foreign
 /// types arriving on the same topic (published through the Broker directly) are
 /// ignored.
@@ -135,7 +135,7 @@ public:
             }
             cb(typed->value);
         };
-        token_ = direct ? broker_.subscribeDirect(topic_, std::move(on_message))
+        token_ = direct ? broker_.subscribe_direct(topic_, std::move(on_message))
                         : broker_.subscribe(topic_, std::move(on_message));
     }
 
@@ -222,10 +222,10 @@ public:
 
     /// Serves `source` on the thread that runs this node's callbacks.
     void add_source(std::shared_ptr<EventSource> source) const {
-        broker_.addSource(std::move(source));
+        broker_.add_source(std::move(source));
     }
     void remove_source(const std::shared_ptr<EventSource>& source) const {
-        broker_.removeSource(source);
+        broker_.remove_source(source);
     }
 
     [[nodiscard]] std::string_view name() const noexcept { return name_; }

@@ -68,7 +68,7 @@ private:
 
 class CountingNode : public Node {
 public:
-  void onUpdate(double) override { ++count; }
+  void on_update(double) override { ++count; }
   std::atomic<int> count{0};
 };
 
@@ -99,7 +99,7 @@ struct Spinner {
 TEST(EventSourceTest, SignalWakesTheExecutorAndRunsOnItsThread) {
   Context ctx;
   auto source = std::make_shared<FakeSource>();
-  ctx.broker().addSource(source);
+  ctx.broker().add_source(source);
   Spinner spinner(ctx, 0.1); // 10 s cycle
   std::this_thread::sleep_for(50ms);
 
@@ -109,7 +109,7 @@ TEST(EventSourceTest, SignalWakesTheExecutorAndRunsOnItsThread) {
     ASSERT_TRUE(within(1000ms, [&] { return source->dispatched > before; })) << "signal " << i;
   }
   EXPECT_EQ(source->thread.load(), spinner.thread.get_id());
-  ctx.broker().removeSource(source);
+  ctx.broker().remove_source(source);
 }
 
 TEST(EventSourceTest, AnyOfSeveralSourcesWakesTheExecutor) {
@@ -117,7 +117,7 @@ TEST(EventSourceTest, AnyOfSeveralSourcesWakesTheExecutor) {
   std::vector<std::shared_ptr<FakeSource>> sources;
   for (int i = 0; i < 5; ++i) {
     sources.push_back(std::make_shared<FakeSource>());
-    ctx.broker().addSource(sources.back());
+    ctx.broker().add_source(sources.back());
   }
   Spinner spinner(ctx, 0.1);
   std::this_thread::sleep_for(50ms);
@@ -131,7 +131,7 @@ TEST(EventSourceTest, AnyOfSeveralSourcesWakesTheExecutor) {
 TEST(EventSourceTest, MessagesStillWakeAnExecutorThatHasSources) {
   Context ctx;
   auto source = std::make_shared<FakeSource>();
-  ctx.broker().addSource(source);
+  ctx.broker().add_source(source);
   std::atomic<bool> got{false};
   (void)ctx.broker().subscribe("t", [&](MessagePtr) { got = true; });
   Spinner spinner(ctx, 0.1);
@@ -145,7 +145,7 @@ TEST(EventSourceTest, SourceAddedWhileTheExecutorSleepsIsServed) {
   Spinner spinner(ctx, 0.1);
   std::this_thread::sleep_for(50ms);
   auto source = std::make_shared<FakeSource>();
-  ctx.broker().addSource(source);
+  ctx.broker().add_source(source);
   source->signal();
   EXPECT_TRUE(within(1000ms, [&] { return source->dispatched > 0; }));
 }
@@ -154,7 +154,7 @@ TEST(EventSourceTest, IsDispatchedWhenItsCheckTimeComes) {
   Context ctx;
   auto source = std::make_shared<FakeSource>();
   source->check_at = Clock::now() + 100ms;
-  ctx.broker().addSource(source);
+  ctx.broker().add_source(source);
   Spinner spinner(ctx, 0.1);
   EXPECT_TRUE(within(1000ms, [&] { return source->checks == 1; }));
 }
@@ -162,11 +162,11 @@ TEST(EventSourceTest, IsDispatchedWhenItsCheckTimeComes) {
 TEST(EventSourceTest, RemovedSourceIsReleasedAndNotDispatched) {
   Context ctx;
   auto source = std::make_shared<FakeSource>();
-  ctx.broker().addSource(source);
+  ctx.broker().add_source(source);
   Spinner spinner(ctx, 0.1);
   std::this_thread::sleep_for(50ms);
 
-  ctx.broker().removeSource(source);
+  ctx.broker().remove_source(source);
   EXPECT_TRUE(within(1000ms, [&] { return source.use_count() == 1; }));
   const int before = source->dispatched;
   source->signal();
@@ -179,11 +179,11 @@ TEST(EventSourceTest, BusySourceHoldsUpNeitherCyclesNorStop) {
   Context ctx;
   auto source = std::make_shared<FakeSource>();
   source->always_ready = true;
-  ctx.broker().addSource(source);
+  ctx.broker().add_source(source);
   CountingNode node;
   {
     Executor exec(ctx);
-    exec.addNode(&node);
+    exec.add_node(&node);
     std::thread thread([&] { exec.spin(100.0); });
     std::this_thread::sleep_for(200ms);
     exec.stop();
@@ -197,7 +197,7 @@ TEST(EventSourceTest, BusySourceHoldsUpNeitherCyclesNorStop) {
 TEST(EventSourceTest, QuietSourceLetsTheExecutorSleep) {
   Context ctx;
   auto source = std::make_shared<FakeSource>();
-  ctx.broker().addSource(source);
+  ctx.broker().add_source(source);
   source->signal();
   Executor exec(ctx);
   timespec used{};

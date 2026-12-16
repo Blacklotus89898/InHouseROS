@@ -17,9 +17,9 @@ public:
     ~WebRTCCallee();
 
     void run();
-    void sendData(const std::string& msg);
-    bool tryGetReceivedData(std::string& outMsg);
-    std::string waitAndGetReceivedData();
+    void send_data(const std::string& msg);
+    bool try_get_received_data(std::string& outMsg);
+    std::string wait_and_get_received_data();
 
 private:
     const int SIGNALING_PORT;
@@ -41,12 +41,12 @@ private:
     std::mutex recvMutex;
     std::queue<std::string> recvQueue;
 
-    void setupPeerConnection();
-    void setupSignalingServer();
-    void signalingLoop();
-    void sendMessage(const std::string& msg);
-    bool receiveMessage(std::string& out);
-    const char* stateToString(rtc::PeerConnection::State state) const;
+    void setup_peer_connection();
+    void setup_signaling_server();
+    void signaling_loop();
+    void send_message(const std::string& msg);
+    bool receive_message(std::string& out);
+    const char* state_to_string(rtc::PeerConnection::State state) const;
 };
 
 } // namespace ihrs::transport

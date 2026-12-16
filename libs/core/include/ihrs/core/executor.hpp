@@ -18,7 +18,7 @@ namespace ihrs::core {
 /// a set of nodes and timers.
 ///
 /// Each cycle, in order: run due timers, dispatch pending broker messages,
-/// then call Node::onUpdate(dt) on every node. Until the next cycle the loop
+/// then call Node::on_update(dt) on every node. Until the next cycle the loop
 /// sleeps, and wakes only to dispatch new messages or to stop.
 ///
 /// The Executor does not own its nodes; they must outlive spin(). It must not
@@ -27,7 +27,7 @@ namespace ihrs::core {
 ///
 /// Threading model (single-threaded, ROS 1-like): timers and node
 /// callbacks all run on the spin() thread and never race each other.
-/// addTimer()/cancelTimer() are thread-safe: call them before spin(), from
+/// add_timer()/cancel_timer() are thread-safe: call them before spin(), from
 /// inside a callback, or from another thread. A timer cancelled from
 /// another thread may still fire once if its callback was already running.
 class Executor {
@@ -44,11 +44,11 @@ public:
 
     ~Executor() { stop(); }
 
-    /// Registers a node and calls its onInit(). Null pointers are ignored.
-    void addNode(Node* node);
+    /// Registers a node and calls its on_init(). Null pointers are ignored.
+    void add_node(Node* node);
 
     /// Runs until stop() is called. `hz` (> 0) is the rate of timers and
-    /// Node::onUpdate(); messages do not wait for it.
+    /// Node::on_update(); messages do not wait for it.
     void spin(double hz);
 
     /// Requests the loop to exit; safe to call from any thread and from
@@ -57,12 +57,12 @@ public:
 
     /// Registers a periodic callback. A timer fires at most once per
     /// executor cycle, so its resolution is bounded by the spin rate.
-    /// Returns an id usable with cancelTimer().
-    [[nodiscard]] TimerId addTimer(std::chrono::duration<double> period, TimerCallback cb);
+    /// Returns an id usable with cancel_timer().
+    [[nodiscard]] TimerId add_timer(std::chrono::duration<double> period, TimerCallback cb);
 
     /// Removes a timer. Safe to call from inside a timer callback.
     /// Unknown ids are ignored.
-    void cancelTimer(TimerId id);
+    void cancel_timer(TimerId id);
 
 private:
     struct Timer {
@@ -73,7 +73,7 @@ private:
         bool cancelled = false;
     };
 
-    void runTimers(const std::chrono::steady_clock::time_point& now);
+    void run_timers(const std::chrono::steady_clock::time_point& now);
 
     Broker& broker_;
     std::atomic<bool> running_{true};

@@ -187,7 +187,7 @@ TEST(ShmRingBridgeTest, DepthBoundsTheQueue) {
     for (int i = 1; i <= 8; ++i) {
         pub->publish(Sample{0.0, i});
     }
-    ctx.broker().spinOnce();
+    ctx.broker().spin_once();
     for (int i = 1; i <= 8; ++i) {
         ASSERT_EQ(reader.receive(out, std::chrono::milliseconds(0)), ipc::Recv::Got);
         EXPECT_EQ(out.seq, i);
@@ -196,7 +196,7 @@ TEST(ShmRingBridgeTest, DepthBoundsTheQueue) {
     for (int i = 9; i <= 17; ++i) { // nine: one more than fits
         pub->publish(Sample{0.0, i});
     }
-    ctx.broker().spinOnce();
+    ctx.broker().spin_once();
     ASSERT_EQ(reader.receive(out, std::chrono::milliseconds(0)), ipc::Recv::Overwritten);
     EXPECT_EQ(out.seq, 17);
 }
@@ -302,7 +302,7 @@ TEST(ShmRingBridgeTest, SourceCountsSamplesLostWhileTheExecutorWasBusy) {
     for (int i = 1; i <= 10; ++i) {
         writer.publish(Sample{0.0, i});
     }
-    ctx.broker().spinOnce();
+    ctx.broker().spin_once();
     EXPECT_EQ(last, 10);
     EXPECT_EQ(source.dropped(), 9u);
 }
