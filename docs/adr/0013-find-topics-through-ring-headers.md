@@ -35,7 +35,7 @@ with `--as`.
 
 ## Consequences
 
-- `list`, `echo` and `hz` work on any ring without any setup in the publisher.
+- `list`, `top`, `echo` and `hz` work on any ring without any setup in the publisher.
 - Programs built before and after this change cannot share a ring; attaching throws.
 - The tool sees only topics that go through a ring, and only those of the same user.
 - A ring takes 256 more bytes. Latency did not change in the benchmark.

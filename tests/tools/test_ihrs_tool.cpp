@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <sstream>
 #include <string>
 #include <sys/wait.h>
 #include <thread>
@@ -117,4 +118,59 @@ TEST(IhrsToolTest, TwoRingsWithOneTopicNeedTheSegmentName) {
     EXPECT_EQ(out.status, 1);
     EXPECT_HAS(out.text, "/ihrs_test_tool_two_a");
     EXPECT_HAS(out.text, "/ihrs_test_tool_two_b");
+}
+
+namespace {
+
+/// The line of `text` that starts with `start`; empty if there is none.
+std::string line_of(const std::string& text, const std::string& start) {
+    const auto at = ("\n" + text).find("\n" + start);
+    return at == std::string::npos ? "" : text.substr(at, text.find('\n', at) - at);
+}
+
+} // namespace
+
+TEST(IhrsToolTest, TopShowsTheRateAndLatestValuesOfEveryTopic) {
+    Robot robot("/ihrs_test_tool_top", "/tool/top");
+    ihrs::ipc::ShmRingPublisher<Pose> once("/ihrs_test_tool_once", 4, "/tool/once");
+    once.publish({1.0 / 3.0, 7}); // before `top` starts
+    const Output out = run("topic top --as /tool/top=f64,i32 --as /tool/once=f64,i32 --for 1");
+    EXPECT_EQ(out.status, 0);
+    EXPECT_HAS(line_of(out.text, "TOPIC"), "HZ");
+
+    std::istringstream moving(line_of(out.text, "/tool/top "));
+    std::string topic, type, state;
+    double rate = 0, sent = 0, x = 0;
+    int seq = 0;
+    ASSERT_TRUE(moving >> topic >> type >> rate >> sent >> state >> x >> seq) << out.text;
+    EXPECT_EQ(type, "Pose");
+    EXPECT_GT(rate, 20.0);
+    EXPECT_LT(rate, 250.0);
+    EXPECT_EQ(state, "alive");
+    EXPECT_EQ(x, 0.5);
+    EXPECT_GT(seq, 1);
+
+    EXPECT_HAS(line_of(out.text, "/tool/once "), " 0.0 ");
+    EXPECT_HAS(line_of(out.text, "/tool/once "), " 0.33333 7");
+    EXPECT_EQ(out.text.find('\x1b'), std::string::npos); // control codes are for terminals
+}
+
+TEST(IhrsToolTest, TopShowsBytesWithoutAFormatAndExplainsAWrongOne) {
+    ihrs::ipc::ShmRingPublisher<Pose> raw("/ihrs_test_tool_raw", 4, "/tool/raw");
+    ihrs::ipc::ShmRingPublisher<Pose> wrong("/ihrs_test_tool_wrong", 4, "/tool/wrong");
+    ihrs::ipc::ShmRingPublisher<Pose> silent("/ihrs_test_tool_silent", 4, "/tool/silent");
+    raw.publish({0.5, 1});
+    wrong.publish({0.5, 1});
+    const Output out = run("topic top --as /tool/wrong=f64 --as /tool/absent=f64 --for 1");
+    EXPECT_EQ(out.status, 0);
+    EXPECT_HAS(line_of(out.text, "/tool/raw "), "00 00 00 00 00 00 e0 3f 01");
+    EXPECT_HAS(line_of(out.text, "/tool/wrong "), "8 bytes");
+    EXPECT_HAS(line_of(out.text, "/tool/silent "), " 0 ");
+    EXPECT_HAS(line_of(out.text, "/tool/absent "), "missing");
+}
+
+TEST(IhrsToolTest, TopRefusesBadOptions) {
+    for (const char* bad : {"--as f64", "--as =f64", "--as /a=f16", "--for 0", "--count 1", "/a"}) {
+        EXPECT_EQ(run(std::string("topic top ") + bad).status, 1) << bad;
+    }
 }

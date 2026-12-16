@@ -34,6 +34,17 @@ TEST(FieldFormatTest, DecodesFieldsWithTheirNaturalAlignment) {
     EXPECT_EQ(format.print(bytes_of(imu)), "1.5 -2 -7 200 36.5 \"gyro\"");
 }
 
+TEST(FieldFormatTest, CanRoundFloatingPointNumbers) {
+    const FieldFormat format("f64x3,f32,i32");
+    struct S {
+        double a, b, c;
+        float d;
+        std::int32_t e;
+    };
+    EXPECT_EQ(format.print(bytes_of(S{2.0 / 3.0, 1.0100000000000005, -1e-9, 0.1F, 1234567}), 5),
+              "0.66667 1.01 -1e-09 0.1 1234567");
+}
+
 TEST(FieldFormatTest, RepeatsAField) {
     const FieldFormat format("f32x3,u64");
     struct S {

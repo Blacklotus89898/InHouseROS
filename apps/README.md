@@ -27,8 +27,24 @@ $ ihrs topic echo /imu --count 2 --as f64x3,i32
 0.1 0 9.81 389
 ```
 
+`top` shows every topic at once and updates in place until Ctrl+C. Here with the
+[demo robot](https://github.com/Blacklotus89898/ihrs-demo-robot):
+
+```console
+$ ihrs topic top --as /odom=f64x6 --as /cmd_vel=f64x2 --as /imu=f64x3 --as /goal=f64x2,i32x2
+TOPIC     TYPE   HZ     SENT  PUBLISHER  LATEST
+/cmd_vel  Twist  50.0   189   alive      0.79987 0.053517
+/goal     Goal   1.0    2     alive      2 2 1 0
+/imu      Imu    200.0  766   alive      3.83 0.049177 0.16339
+/odom     Odom   200.0  766   alive      3.83 2.0288 0.54088 1.5733 0.79821 0.13214
+```
+
+It rounds numbers to 5 digits; `echo` prints them exactly. A topic named with `--as` that
+does not exist is shown as `missing`. When its output is not a terminal, `top` prints a
+table every second.
+
 The tool does not know the publisher's types. `--as` describes the fields in order;
-without it, `echo` prints hex.
+without it, `echo` and `top` print hex.
 
 ## Demos
 

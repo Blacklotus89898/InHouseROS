@@ -29,7 +29,8 @@ public:
     /// within `attach_timeout`, or is not a ring.
     explicit RawRingSubscriber(
         std::string segment,
-        std::chrono::milliseconds attach_timeout = detail::kDefaultAttachTimeout);
+        std::chrono::milliseconds attach_timeout = detail::kDefaultAttachTimeout,
+        Start start = Start::Next);
 
     /// Resizes `out` to the element size.
     [[nodiscard]] Recv receive(std::vector<std::byte>& out, std::chrono::nanoseconds timeout);
