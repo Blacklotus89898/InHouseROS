@@ -20,6 +20,7 @@ jobs:
           - { os: ubuntu-latest, compiler: clang, preset: sanitize }
     name: ${{ matrix.preset }} (${{ matrix.compiler }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     env:
       CC: ${{ matrix.compiler }}
       CXX: ${{ matrix.compiler == 'clang' && 'clang++' || 'g++' }}
@@ -29,7 +30,18 @@ jobs:
           submodules: recursive
 
       - name: Install toolchain deps
-        run: sudo apt-get update && sudo apt-get install -y build-essential clang cmake libsdl2-dev
+        # Downloads what is missing, with a time limit and retries: the package
+        # servers are sometimes very slow. Microsoft's are not needed here, and
+        # `apt-get update` fails when they do.
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
+          packages="build-essential clang cmake libsdl2-dev"
+          download() {
+            sudo timeout 90 apt-get update &&
+              sudo timeout 90 apt-get install -y --no-upgrade --download-only $packages
+          }
+          download || download || download
+          sudo apt-get install -y --no-upgrade --no-download $packages
 
       - name: Lower ASLR entropy for TSan (ubuntu-24.04 runners)
         if: matrix.preset == 'tsan'
