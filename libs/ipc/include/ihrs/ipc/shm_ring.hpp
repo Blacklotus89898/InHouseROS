@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -89,8 +90,8 @@ public:
     /// `out` holds a sample only after Got or Overwritten.
     [[nodiscard]] Recv receive(T& out, std::chrono::nanoseconds timeout) {
         using clock = std::chrono::steady_clock;
-        const auto& wake = static_cast<const detail::RingHeader*>(segment_.data())->wake;
-        if (const Recv r = poll(out); r != Recv::Empty) {
+        const auto& wake = wake_word();
+        if (const Recv r = try_receive(out); r != Recv::Empty) {
             return r;
         }
         const auto deadline = clock::now() + timeout;
@@ -98,7 +99,7 @@ public:
             // Load the futex word before checking for data: a publish in
             // between changes the word, so the wait returns at once.
             const std::uint32_t seen = wake.load(std::memory_order_acquire);
-            if (const Recv r = poll(out); r != Recv::Empty) {
+            if (const Recv r = try_receive(out); r != Recv::Empty) {
                 return r;
             }
             const auto left = deadline - clock::now();
@@ -107,19 +108,16 @@ public:
             }
             detail::futex_wait(wake, seen, left);
         }
-        if (segment_.creator_alive()) {
+        if (publisher_alive()) {
             return Recv::Empty;
         }
-        const Recv last = poll(out); // published just before it went away?
+        const Recv last = try_receive(out); // published just before it went away?
         return last != Recv::Empty ? last : Recv::Disconnected;
     }
 
-    /// Samples lost because this subscriber was too slow.
-    [[nodiscard]] std::uint64_t dropped() const noexcept { return reader_.dropped(); }
-    [[nodiscard]] const std::string& name() const noexcept { return segment_.name(); }
-
-private:
-    Recv poll(T& out) noexcept {
+    /// Takes a sample if there is one: Got, Overwritten or Empty. Makes no
+    /// system call, so it does not notice a dead publisher.
+    [[nodiscard]] Recv try_receive(T& out) noexcept {
         switch (reader_.try_read(out)) {
         case detail::ReadResult::Next:
             return Recv::Got;
@@ -131,6 +129,20 @@ private:
         return Recv::Empty;
     }
 
+    [[nodiscard]] bool has_new() const noexcept { return reader_.has_new(); }
+    [[nodiscard]] bool publisher_alive() const noexcept { return segment_.creator_alive(); }
+
+    /// Futex word that changes with every sample, for waiting on several
+    /// things at once. Read it before has_new(). Valid as long as *this.
+    [[nodiscard]] const std::atomic<std::uint32_t>& wake_word() const noexcept {
+        return static_cast<const detail::RingHeader*>(segment_.data())->wake;
+    }
+
+    /// Samples lost because this subscriber was too slow.
+    [[nodiscard]] std::uint64_t dropped() const noexcept { return reader_.dropped(); }
+    [[nodiscard]] const std::string& name() const noexcept { return segment_.name(); }
+
+private:
     static const void* checked(const detail::ShmSegment& segment,
                                std::chrono::milliseconds timeout) {
         const auto* header = static_cast<const detail::RingHeader*>(segment.data());

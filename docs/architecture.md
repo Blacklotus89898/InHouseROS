@@ -188,8 +188,8 @@ Messages are dispatched as they arrive; the rate given to `spin(hz)` applies onl
 timers and `onUpdate()` ([ADR 0011](adr/0011-wake-the-executor-on-publish.md)). One
 wake-up dispatches one batch, so a busy topic cannot hold up the cycle.
 
-`stop()` clears an atomic flag and wakes the loop through the broker's condition
-variable, so a 1 Hz loop stops at once. It can be called from any thread, including
+`stop()` clears an atomic flag and wakes the loop through the broker's futex
+word, so a 1 Hz loop stops at once. It can be called from any thread, including
 from inside a callback.
 
 ### 3.4 Typed topic API and bridges
@@ -225,6 +225,28 @@ one datagram per message"]
 The `bridge` app maps topics to endpoints from the command line over a
 per-binary type registry (`--shm-out topic:segment:Type`,
 `--udp-in topic:port:Type`, ...).
+
+The ring endpoints take a shorter path, so that a message between two processes wakes
+only one thread ([ADR 0012](adr/0012-executor-waits-on-shared-memory.md)):
+
+```mermaid
+sequenceDiagram
+    participant P as Publishing thread
+    participant R as Shared-memory ring
+    participant E as Receiving executor
+    participant S as Sub&lt;T&gt; callback
+
+    E->>E: sleep on the broker's futex word and the ring's
+    P->>R: publish(): ShmRingTopicSink writes the sample
+    R-->>E: wake up
+    E->>R: ShmRingTopicSource reads the sample
+    E->>S: run the callback on the executor's thread
+```
+
+`ShmRingTopicSink` is a direct subscriber: it runs inside `publish()`.
+`ShmRingTopicSource` is an `EventSource`: the executor sleeps on it and serves it. Kernels
+before 5.16 cannot sleep on several futexes, so there a helper thread per source wakes the
+executor.
 
 ## 4. IPC: shared-memory pub/sub
 
@@ -357,7 +379,7 @@ flowchart LR
 | Component | Threads | Synchronization |
 | :--- | :--- | :--- |
 | `core::Broker` | any publisher thread, one spinning thread | one mutex; callbacks never run concurrently |
-| `core::Executor` | caller of `spin()` blocks; `stop()` from anywhere | atomic flag + the broker's condition variable |
+| `core::Executor` | caller of `spin()` blocks; `stop()` from anywhere | atomic flag + the broker's futex word |
 | `ipc::SharedMemory*` | one `run()` thread per process | process-shared `pthread_mutex_t` |
 | `ipc::GenericSHM<T>` | one `run()` thread per instance | process-shared `pthread_mutex_t` |
 | `ipc::ShmRing*<T>` | caller's thread; one per endpoint | lock-free; futex to sleep |

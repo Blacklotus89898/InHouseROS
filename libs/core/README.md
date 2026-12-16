@@ -29,6 +29,11 @@ flowchart LR
 - **Delivery is asynchronous**: `publish()` only enqueues; callbacks run on
   the thread that calls `Broker::spinOnce()` (usually the `Executor`
   thread). One spinning thread ⇒ callbacks never race each other.
+- **Direct subscribers** (`create_direct_subscriber`) run inside `publish()` instead, on
+  the publisher's thread. They suit short, thread-safe work such as handing a message to
+  another transport.
+- **Event sources** (`add_source`) let the executor sleep on something outside the
+  process, such as a shared-memory ring, and serve it on its own thread.
 - **Back-pressure**: the pending queue is bounded (default 1024). When full,
   the oldest task is dropped and `Broker::droppedCount()` increments.
   Inspect it in your telemetry if you care about message loss.

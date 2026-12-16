@@ -5,8 +5,8 @@ wire callbacks to transports by hand. Header-only.
 
 | Class | Direction |
 | :--- | :--- |
-| `ShmRingTopicSink<T>` | topic → shared-memory ring, every sample; `QoS::depth` sets its size |
-| `ShmRingTopicSource<T>` | shared-memory ring → topic; follows a restarted publisher |
+| `ShmRingTopicSink<T>` | topic → shared-memory ring, every sample, written inside `publish()`; `QoS::depth` sets its size |
+| `ShmRingTopicSource<T>` | shared-memory ring → topic, read by the executor; follows a restarted publisher |
 | `ShmTopicSink<T>` | topic → latest-value segment, written at a fixed rate |
 | `ShmTopicSource<T>` | latest-value segment → topic, polled at a fixed rate |
 | `UdpTopicSink<T>` | topic → UDP, one datagram per message |

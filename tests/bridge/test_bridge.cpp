@@ -2,13 +2,17 @@
 #include <ihrs/bridge/shm_ring_bridge.hpp>
 #include <ihrs/bridge/udp_bridge.hpp>
 #include <ihrs/core/context.hpp>
+#include <ihrs/core/event_source.hpp>
 #include <ihrs/core/executor.hpp>
 #include <ihrs/ipc/generic_shm_publisher.hpp>
 #include <ihrs/ipc/generic_shm_subscriber.hpp>
 
 #include <gtest/gtest.h>
+
 #include <atomic>
 #include <chrono>
+#include <filesystem>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -296,4 +300,81 @@ TEST(ShmRingBridgeTest, SourceWithoutSegmentThrows) {
     auto node = ctx.create_node("n");
     EXPECT_THROW(bridge::ShmRingTopicSource<Sample>(node, "/s", "/ihrs_test_ring_missing"),
                  std::runtime_error);
+}
+
+TEST(ShmRingBridgeTest, SinkWritesInsidePublishWithoutAnExecutor) {
+    core::Context ctx;
+    auto node = ctx.create_node("n");
+    bridge::ShmRingTopicSink<Sample> sink(node, "/s", "/ihrs_test_ring_direct");
+    ipc::ShmRingSubscriber<Sample> reader("/ihrs_test_ring_direct");
+    node.create_publisher<Sample>("/s")->publish(Sample{0.0, 5});
+    Sample out;
+    ASSERT_EQ(reader.receive(out, std::chrono::milliseconds(0)), ipc::Recv::Got);
+    EXPECT_EQ(out.seq, 5);
+}
+
+// publish() may be called from any thread, but a ring has a single writer.
+TEST(ShmRingBridgeTest, SinkAcceptsSeveralPublishingThreads) {
+    constexpr int kThreads = 4;
+    constexpr int kEach = 500;
+    core::Context ctx;
+    auto node = ctx.create_node("n");
+    bridge::ShmRingTopicSink<Sample> sink(node, "/s", "/ihrs_test_ring_threads",
+                                          core::QoS{}.with_depth(kThreads * kEach));
+    ipc::ShmRingSubscriber<Sample> reader("/ihrs_test_ring_threads");
+    std::vector<std::thread> threads;
+    for (int t = 0; t < kThreads; ++t) {
+        threads.emplace_back([&node, t] {
+            auto pub = node.create_publisher<Sample>("/s");
+            for (int i = 0; i < kEach; ++i) {
+                pub->publish(Sample{static_cast<double>(t), i});
+            }
+        });
+    }
+    for (auto& t : threads) {
+        t.join();
+    }
+    std::vector<int> next(kThreads, 0); // each thread's samples arrive in order
+    Sample out;
+    for (int i = 0; i < kThreads * kEach; ++i) {
+        ASSERT_EQ(reader.receive(out, std::chrono::milliseconds(0)), ipc::Recv::Got);
+        ASSERT_EQ(out.seq, next.at(static_cast<std::size_t>(out.value))++);
+    }
+}
+
+TEST(ShmRingBridgeTest, SourceWakesTheExecutorAndNeedsNoThreadOfItsOwn) {
+    const auto threads = [] {
+        return std::distance(std::filesystem::directory_iterator("/proc/self/task"), {});
+    };
+    core::Context ctx;
+    auto node = ctx.create_node("n");
+    ipc::ShmRingPublisher<Sample> writer("/ihrs_test_ring_wake", 8);
+    std::atomic<int> last{0};
+    auto sub = node.create_subscriber<Sample>("/s", [&](const Sample& s) { last = s.seq; });
+    Spinner spinner(ctx, 0.1); // 10 s cycle
+    const auto before = threads();
+    bridge::ShmRingTopicSource<Sample> source(node, "/s", "/ihrs_test_ring_wake");
+    // Kernels before 5.16 cannot wait for several events and need a helper.
+    EXPECT_EQ(threads() - before, core::detail::futex_waitv_supported() ? 0 : 1);
+
+    for (int i = 1; i <= 5; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        writer.publish(Sample{0.0, i});
+        ASSERT_TRUE(eventually([&] { return last == i; }));
+    }
+}
+
+TEST(ShmRingBridgeTest, SourceCountsSamplesLostWhileTheExecutorWasBusy) {
+    core::Context ctx;
+    auto node = ctx.create_node("n");
+    ipc::ShmRingPublisher<Sample> writer("/ihrs_test_ring_lost", 4);
+    bridge::ShmRingTopicSource<Sample> source(node, "/s", "/ihrs_test_ring_lost");
+    int last = 0;
+    auto sub = node.create_subscriber<Sample>("/s", [&](const Sample& s) { last = s.seq; });
+    for (int i = 1; i <= 10; ++i) {
+        writer.publish(Sample{0.0, i});
+    }
+    ctx.broker().spinOnce();
+    EXPECT_EQ(last, 10);
+    EXPECT_EQ(source.dropped(), 9u);
 }

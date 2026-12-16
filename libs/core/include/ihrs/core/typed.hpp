@@ -117,7 +117,8 @@ class Sub final {
 public:
     using Callback = std::function<void(const T&)>;
 
-    Sub(std::string topic, Callback cb, const QoS& qos, Broker& broker)
+    /// `direct`: run inside publish(), see NodeHandle::create_direct_subscriber().
+    Sub(std::string topic, Callback cb, const QoS& qos, Broker& broker, bool direct = false)
         : topic_(std::move(topic)),
           broker_(broker),
           hash_(type_hash<T>()),
@@ -126,14 +127,15 @@ public:
         broker_.register_topic_type(topic_, hash_);
         const std::uint64_t hash = hash_;
         const Callback& user_cb = callback_;
-        token_ = broker_.subscribe(
-            topic_, [cb = user_cb, hash](MessagePtr msg) {
-                const auto typed = std::dynamic_pointer_cast<detail::TypedMessage<T>>(msg);
-                if (typed == nullptr || typed->type_hash != hash) {
-                    return; // foreign/untyped message on this topic: ignore
-                }
-                cb(typed->value);
-            });
+        Broker::Callback on_message = [cb = user_cb, hash](MessagePtr msg) {
+            const auto typed = std::dynamic_pointer_cast<detail::TypedMessage<T>>(msg);
+            if (typed == nullptr || typed->type_hash != hash) {
+                return; // foreign/untyped message on this topic: ignore
+            }
+            cb(typed->value);
+        };
+        token_ = direct ? broker_.subscribeDirect(topic_, std::move(on_message))
+                        : broker_.subscribe(topic_, std::move(on_message));
     }
 
     ~Sub() {
@@ -204,6 +206,25 @@ public:
     [[nodiscard]] std::shared_ptr<Sub<T>> create_subscriber(
         std::string_view topic, std::function<void(const T&)> cb, const QoS& qos = {}) const {
         return std::make_shared<Sub<T>>(std::string(topic), std::move(cb), qos, broker_);
+    }
+
+    /// Like create_subscriber(), but the callback runs inside publish(), on the
+    /// publisher's thread. Saves a wake-up where the work is short, such as
+    /// handing the message to another transport. The callback must be
+    /// thread-safe, and own what it uses (for example through a shared_ptr) if
+    /// the subscriber can be destroyed while another thread publishes.
+    template <typename T>
+    [[nodiscard]] std::shared_ptr<Sub<T>> create_direct_subscriber(
+        std::string_view topic, std::function<void(const T&)> cb, const QoS& qos = {}) const {
+        return std::make_shared<Sub<T>>(std::string(topic), std::move(cb), qos, broker_, true);
+    }
+
+    /// Serves `source` on the thread that runs this node's callbacks.
+    void add_source(std::shared_ptr<EventSource> source) const {
+        broker_.addSource(std::move(source));
+    }
+    void remove_source(const std::shared_ptr<EventSource>& source) const {
+        broker_.removeSource(source);
     }
 
     [[nodiscard]] std::string_view name() const noexcept { return name_; }

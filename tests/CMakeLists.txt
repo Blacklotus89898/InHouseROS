@@ -4,11 +4,15 @@ include(GoogleTest)
 add_executable(ihrs_core_tests
     core/test_broker.cpp
     core/test_executor.cpp
+    core/test_event_source.cpp
     core/test_context_timers.cpp
     core/test_typed.cpp
 )
 target_link_libraries(ihrs_core_tests PRIVATE ihrs::core GTest::gtest_main)
 gtest_discover_tests(ihrs_core_tests TIMEOUT 60)
+# Again as on kernels before 5.16, which lack futex_waitv().
+add_test(NAME NoFutexWaitv.Core COMMAND ihrs_core_tests --gtest_filter=EventSource*:Executor*)
+set_tests_properties(NoFutexWaitv.Core PROPERTIES TIMEOUT 60 ENVIRONMENT IHRS_NO_FUTEX_WAITV=1)
 
 # Transport (TCP/UDP loopback) tests
 add_executable(ihrs_transport_tests
@@ -32,6 +36,9 @@ add_executable(ihrs_bridge_tests
 )
 target_link_libraries(ihrs_bridge_tests PRIVATE ihrs::bridge GTest::gtest_main)
 gtest_discover_tests(ihrs_bridge_tests TIMEOUT 60)
+add_test(NAME NoFutexWaitv.Bridge COMMAND ihrs_bridge_tests --gtest_filter=ShmRing*)
+set_tests_properties(NoFutexWaitv.Bridge PROPERTIES
+    TIMEOUT 60 ENVIRONMENT IHRS_NO_FUTEX_WAITV=1 RUN_SERIAL TRUE)
 
 # Algorithm library tests
 add_executable(ihrs_algo_tests

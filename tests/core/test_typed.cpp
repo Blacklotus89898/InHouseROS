@@ -209,3 +209,59 @@ TEST(QoSTest, DepthDefaultsAndChains) {
   qos.with_depth(8);
   EXPECT_EQ(qos.depth, 8u);
 }
+
+// --- Direct subscribers ---------------------------------------------------------
+
+namespace {
+struct Step {
+  int n;
+};
+} // namespace
+
+TEST(DirectSubscriberTest, RunsInsidePublishWithoutAnExecutor) {
+  Context ctx;
+  auto node = ctx.create_node("n");
+  std::vector<int> seen;
+  std::thread::id thread;
+  auto sub = node.create_direct_subscriber<Step>("/s", [&](const Step& s) {
+    seen.push_back(s.n);
+    thread = std::this_thread::get_id();
+  });
+  auto pub = node.create_publisher<Step>("/s");
+  for (int i = 1; i <= 3; ++i) {
+    pub->publish(Step{i});
+  }
+  EXPECT_EQ(seen, (std::vector<int>{1, 2, 3}));
+  EXPECT_EQ(thread, std::this_thread::get_id());
+  EXPECT_EQ(ctx.broker().pendingCount(), 0u);
+
+  sub.reset();
+  pub->publish(Step{4});
+  EXPECT_EQ(seen.size(), 3u);
+}
+
+TEST(DirectSubscriberTest, QueuedSubscribersOfTheSameTopicStillWaitForTheExecutor) {
+  Context ctx;
+  auto node = ctx.create_node("n");
+  int direct = 0;
+  int queued = 0;
+  auto a = node.create_direct_subscriber<Step>("/s", [&](const Step&) { ++direct; });
+  auto b = node.create_subscriber<Step>("/s", [&](const Step&) { ++queued; });
+  node.create_publisher<Step>("/s")->publish(Step{1});
+  EXPECT_EQ(direct, 1);
+  EXPECT_EQ(queued, 0);
+  ctx.broker().spinOnce();
+  EXPECT_EQ(direct, 1);
+  EXPECT_EQ(queued, 1);
+}
+
+TEST(DirectSubscriberTest, CallbackMayUseTheBroker) {
+  Context ctx;
+  auto node = ctx.create_node("n");
+  auto next = node.create_publisher<Step>("/next");
+  int last = 0;
+  auto a = node.create_direct_subscriber<Step>("/s", [&](const Step& s) { next->publish(s); });
+  auto b = node.create_direct_subscriber<Step>("/next", [&](const Step& s) { last = s.n; });
+  node.create_publisher<Step>("/s")->publish(Step{7});
+  EXPECT_EQ(last, 7);
+}
