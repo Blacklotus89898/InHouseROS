@@ -2,7 +2,7 @@
 
 Network transports behind one small interface: TCP and UDP are always
 built; ZeroMQ, MQTT and WebRTC compile only when their dependencies are
-found (feature options `IHIRS_WITH_*`).
+found (feature options `IHRS_WITH_*`).
 
 ```mermaid
 flowchart TD

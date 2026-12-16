@@ -1,6 +1,4 @@
-// Typed demo: stdin lines -> typed topic -> framed UDP datagrams.
-// Replaces the old hand-wired SHM->UDP glue; the bridge library owns the
-// forwarding now. Pair with udp_receiver (this repo) on the other end.
+// Typed demo: stdin lines -> typed topic -> UDP datagrams. Pair with udp_receiver.
 #include <ihrs/bridge/udp_bridge.hpp>
 #include <ihrs/core/context.hpp>
 #include <ihrs/core/executor.hpp>

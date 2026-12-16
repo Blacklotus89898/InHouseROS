@@ -1,92 +1,66 @@
-# Demo applications and operator tools
+# Applications. Every executable is named after its single source file.
+#
+#   tools/   operator tools
+#   demos/   one folder per library being demonstrated
 
-# --- Core (v2 middleware) demos -------------------------------------------
-add_executable(odometry_node odometry_node.cpp)
-target_link_libraries(odometry_node PRIVATE ihrs::core)
+function(ihrs_add_app source)
+  get_filename_component(name ${source} NAME_WE)
+  add_executable(${name} ${source})
+  target_link_libraries(${name} PRIVATE ${ARGN})
+endfunction()
 
-add_executable(logger_node logger_node.cpp)
-target_link_libraries(logger_node PRIVATE ihrs::core)
+# --- Tools ------------------------------------------------------------------
+ihrs_add_app(tools/bridge.cpp ihrs::bridge)
 
-add_executable(topic_viewer topic_viewer.cpp)
-target_link_libraries(topic_viewer PRIVATE ihrs::core)
+# --- Core: in-process pub/sub -----------------------------------------------
+ihrs_add_app(demos/core/odometry_node.cpp ihrs::core)
 
-# --- Shared-memory IPC demos (v1) -----------------------------------------
-add_executable(shm_demo main.cpp)
-target_link_libraries(shm_demo PRIVATE ihrs::ipc)
+# --- IPC: shared memory -----------------------------------------------------
+foreach(demo shm_demo shm_publisher shm_subscriber
+             generic_shm_pub generic_shm_sub generic_shm_pubsub dual_shm_pubsub)
+  ihrs_add_app(demos/ipc/${demo}.cpp ihrs::ipc)
+endforeach()
 
-add_executable(shm_publisher publisher.cpp)
-target_link_libraries(shm_publisher PRIVATE ihrs::ipc)
+# --- Bridge: typed topics over UDP ------------------------------------------
+ihrs_add_app(demos/bridge/udp_sender.cpp ihrs::bridge)
+ihrs_add_app(demos/bridge/udp_receiver.cpp ihrs::bridge)
 
-add_executable(shm_subscriber subscriber.cpp)
-target_link_libraries(shm_subscriber PRIVATE ihrs::ipc)
+# --- Transport --------------------------------------------------------------
+ihrs_add_app(demos/transport/tcp_sender.cpp ihrs::ipc ihrs::transport)
+ihrs_add_app(demos/transport/tcp_receiver.cpp ihrs::ipc ihrs::transport)
 
-add_executable(generic_shm_pub genericPub.cpp)
-target_link_libraries(generic_shm_pub PRIVATE ihrs::ipc)
-
-add_executable(generic_shm_sub genericSub.cpp)
-target_link_libraries(generic_shm_sub PRIVATE ihrs::ipc)
-
-add_executable(generic_shm_pubsub pubSub.cpp)
-target_link_libraries(generic_shm_pubsub PRIVATE ihrs::ipc)
-
-add_executable(dual_shm_pubsub dualPubSub.cpp)
-target_link_libraries(dual_shm_pubsub PRIVATE ihrs::ipc)
-
-# --- Network bridging demos (SHM <-> UDP / TCP) ---------------------------
-add_executable(udp_sender sender.cpp)
-target_link_libraries(udp_sender PRIVATE ihrs::bridge)
-
-add_executable(udp_receiver receiver.cpp)
-target_link_libraries(udp_receiver PRIVATE ihrs::bridge)
-
-add_executable(bridge bridge.cpp)
-target_link_libraries(bridge PRIVATE ihrs::bridge)
-
-add_executable(tcp_sender tcpSender.cpp)
-target_link_libraries(tcp_sender PRIVATE ihrs::ipc ihrs::transport)
-
-add_executable(tcp_receiver tcpReceiver.cpp)
-target_link_libraries(tcp_receiver PRIVATE ihrs::ipc ihrs::transport)
-
-# --- Optional transports (only when dependencies exist) -------------------
-if(IHIRS_WITH_ZMQ)
+# Optional transports: skipped when the dependency is missing
+if(IHRS_WITH_ZMQ)
   find_path(CPPZMQ_INCLUDE_DIR zmq.hpp)
   find_library(ZMQ_LIBRARY NAMES zmq)
   if(CPPZMQ_INCLUDE_DIR AND ZMQ_LIBRARY)
-    foreach(app zmq_demo_publisher zmq_demo_subscriber)
-      add_executable(${app} ${app}.cpp)
-      target_include_directories(${app} PRIVATE ${CPPZMQ_INCLUDE_DIR})
-      target_link_libraries(${app} PRIVATE ${ZMQ_LIBRARY} Threads::Threads)
+    foreach(demo zmq_demo_publisher zmq_demo_subscriber)
+      ihrs_add_app(demos/transport/${demo}.cpp ${ZMQ_LIBRARY} Threads::Threads)
+      target_include_directories(${demo} PRIVATE ${CPPZMQ_INCLUDE_DIR})
     endforeach()
+  else()
+    message(STATUS "cppzmq/libzmq not found; ZeroMQ demos disabled")
   endif()
 endif()
 
-if(IHIRS_WITH_MQTT)
+if(IHRS_WITH_MQTT)
   find_path(PAHO_CPP_INCLUDE_DIR mqtt/async_client.h)
   find_library(PAHO_CPP_LIBRARY NAMES paho-cpp paho-mqttpp3)
   if(PAHO_CPP_INCLUDE_DIR AND PAHO_CPP_LIBRARY)
-    foreach(app mqtt_demo_publisher mqtt_demo_subscriber)
-      add_executable(${app} ${app}.cpp)
-      target_include_directories(${app} PRIVATE ${PAHO_CPP_INCLUDE_DIR})
-      target_link_libraries(${app} PRIVATE ${PAHO_CPP_LIBRARY} Threads::Threads)
+    foreach(demo mqtt_demo_publisher mqtt_demo_subscriber)
+      ihrs_add_app(demos/transport/${demo}.cpp ${PAHO_CPP_LIBRARY} Threads::Threads)
+      target_include_directories(${demo} PRIVATE ${PAHO_CPP_INCLUDE_DIR})
     endforeach()
   else()
-    message(WARNING "IHIRS_WITH_MQTT is ON but Paho C++ was not found")
+    message(WARNING "IHRS_WITH_MQTT is ON but Paho C++ was not found; MQTT demos disabled")
   endif()
 endif()
 
-if(IHIRS_WITH_WEBRTC)
-  find_package(datachannel QUIET)
-  if(datachannel_FOUND)
-    add_executable(webrtc_demo_caller webrtc_demo_caller.cpp)
-    target_link_libraries(webrtc_demo_caller PRIVATE datachannel::datachannel)
-    add_executable(webrtc_demo_callee webrtc_demo_callee.cpp)
-    target_link_libraries(webrtc_demo_callee PRIVATE datachannel::datachannel)
-    add_executable(webrtc_pub webRTCPub.cpp)
-    target_link_libraries(webrtc_pub PRIVATE ihrs::ipc datachannel::datachannel)
-    add_executable(webrtc_sub webRTCSub.cpp)
-    target_link_libraries(webrtc_sub PRIVATE ihrs::ipc datachannel::datachannel)
-  else()
-    message(WARNING "IHIRS_WITH_WEBRTC is ON but libdatachannel was not found")
-  endif()
+if(TARGET ihrs::transport_webrtc)
+  foreach(demo webrtc_demo_caller webrtc_demo_callee)
+    ihrs_add_app(demos/transport/${demo}.cpp ihrs::transport_webrtc)
+  endforeach()
+  foreach(demo webrtc_pub webrtc_sub)
+    ihrs_add_app(demos/transport/${demo}.cpp ihrs::ipc ihrs::transport_webrtc)
+  endforeach()
 endif()

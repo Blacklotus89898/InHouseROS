@@ -1,5 +1,4 @@
-// Typed demo: framed UDP datagrams -> typed topic -> console.
-// Pair with udp_receiver's sibling udp_sender (this repo).
+// Typed demo: UDP datagrams -> typed topic -> console. Pair with udp_sender.
 #include <ihrs/bridge/udp_bridge.hpp>
 #include <ihrs/core/context.hpp>
 #include <ihrs/core/executor.hpp>

@@ -7,6 +7,7 @@
 #include <thread>
 #include <condition_variable>
 #include <memory>
+#include <queue>
 
 namespace ihrs::transport {
 

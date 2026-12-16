@@ -1,5 +1,4 @@
-#ifndef WEBRTC_CALLER_HPP
-#define WEBRTC_CALLER_HPP
+#pragma once
 
 #include <rtc/rtc.hpp>
 #include <iostream>
@@ -48,7 +47,5 @@ private:
 
     const char* stateToString(rtc::PeerConnection::State) const;
 };
-
-#endif // WEBRTC_CALLER_HPP
 
 } // namespace ihrs::transport
