@@ -123,3 +123,24 @@ TEST(ShmSegmentTest, RefusesSegmentAccessibleByOthers) {
                  std::runtime_error);
     EXPECT_THROW(ShmRingPublisher<int>(loose, 4), std::runtime_error);
 }
+
+// A caller that waits for a publisher must be able to tell "not there yet"
+// from errors that waiting does not solve.
+TEST(ShmSegmentTest, MissingPublisherHasItsOwnError) {
+    EXPECT_THROW(ShmRingSubscriber<int>(unique_name("missing"), 0ms), NoPublisherError);
+
+    const auto unsized = unique_name("nosize");
+    RawSegment empty(unsized, 0);
+    ASSERT_TRUE(empty.ok());
+    EXPECT_THROW(ShmRingSubscriber<int>(unsized, 0ms), NoPublisherError);
+
+    ShmRingPublisher<int> other(unique_name("type"), 4);
+    try {
+        ShmRingSubscriber<double> sub(other.name(), 0ms);
+        FAIL() << "accepted a ring of another type";
+    } catch (const NoPublisherError&) {
+        FAIL() << "the publisher is there";
+    } catch (const std::runtime_error&) {
+        // as it should be
+    }
+}

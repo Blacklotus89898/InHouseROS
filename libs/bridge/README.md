@@ -6,13 +6,14 @@ wire callbacks to transports by hand. Header-only.
 | Class | Direction |
 | :--- | :--- |
 | `ShmRingTopicSink<T>` | topic → shared-memory ring, every sample, written inside `publish()`; `QoS::depth` sets its size |
-| `ShmRingTopicSource<T>` | shared-memory ring → topic, read by the executor; follows a restarted publisher |
+| `ShmRingTopicSource<T>` | shared-memory ring → topic, read by the executor; waits for its publisher, also after a restart |
 | `UdpTopicSink<T>` | topic → UDP, one datagram per message |
 | `UdpTopicSource<T>` | UDP → topic; datagrams of the wrong size are dropped |
 
 `T` must be trivially copyable, and both ends must be built with the same struct:
-nothing on the wire identifies the type yet. Sinks create their segment; sources throw
-if it does not exist.
+nothing on the wire identifies the type yet. Sinks create their segment; sources
+wait until it exists, so programs can start in any order
+([ADR 0017](../../docs/adr/0017-sources-wait-for-their-publisher.md)).
 
 ```cpp
 #include <ihrs/bridge/udp_bridge.hpp>

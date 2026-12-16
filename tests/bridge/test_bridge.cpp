@@ -15,7 +15,9 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <sys/wait.h>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 
 using namespace ihrs;
@@ -223,11 +225,50 @@ TEST(ShmRingBridgeTest, SourceFollowsARestartedPublisher) {
     }));
 }
 
-TEST(ShmRingBridgeTest, SourceWithoutSegmentThrows) {
+TEST(ShmRingBridgeTest, SourceMayStartBeforeItsPublisher) {
     core::Context ctx;
     auto node = ctx.create_node("n");
-    EXPECT_THROW(bridge::ShmRingTopicSource<Sample>(node, "/s", "/ihrs_test_ring_missing"),
+    const std::string segment = "/ihrs_test_ring_early";
+    std::atomic<int> last{0};
+    auto sub = node.create_subscriber<Sample>("/s", [&](const Sample& s) { last = s.seq; });
+    bridge::ShmRingTopicSource<Sample> source(node, "/s", segment);
+    EXPECT_FALSE(source.connected());
+    Spinner spinner(ctx);
+
+    ipc::ShmRingPublisher<Sample> writer(segment, 8);
+    ASSERT_TRUE(eventually([&] { return source.connected(); }));
+    writer.publish(Sample{0.0, 1});
+    EXPECT_TRUE(eventually([&] { return last == 1; }));
+}
+
+TEST(ShmRingBridgeTest, SourceOfAnotherTypeThrows) {
+    core::Context ctx;
+    auto node = ctx.create_node("n");
+    ipc::ShmRingPublisher<int> writer("/ihrs_test_ring_type", 8);
+    EXPECT_THROW(bridge::ShmRingTopicSource<Sample>(node, "/s", "/ihrs_test_ring_type"),
                  std::runtime_error);
+}
+
+// What a killed program leaves behind must not stop others from starting,
+// even if its messages had another size.
+TEST(ShmRingBridgeTest, SourceIgnoresTheRingOfADeadPublisher) {
+    const std::string segment = "/ihrs_test_ring_dead";
+    const pid_t child = ::fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        ipc::ShmRingPublisher<int> dead(segment, 8);
+        ::_exit(0); // no destructor: the segment stays
+    }
+    ASSERT_EQ(::waitpid(child, nullptr, 0), child);
+    ASSERT_TRUE(ipc::inspect_ring(segment).has_value());
+
+    core::Context ctx;
+    auto node = ctx.create_node("n");
+    bridge::ShmRingTopicSource<Sample> source(node, "/s", segment);
+    EXPECT_FALSE(source.connected());
+    Spinner spinner(ctx);
+    ipc::ShmRingPublisher<Sample> writer(segment, 8);
+    EXPECT_TRUE(eventually([&] { return source.connected(); }));
 }
 
 TEST(ShmRingBridgeTest, SinkWritesInsidePublishWithoutAnExecutor) {

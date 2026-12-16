@@ -113,7 +113,7 @@ void usage(const char* argv0) {
         << "\n"
         << "Options:\n"
         << "  --shm-ring-out topic:segment:Type  topic -> SHM ring, every sample (creates it)\n"
-        << "  --shm-ring-in  topic:segment:Type  SHM ring -> topic (must exist)\n"
+        << "  --shm-ring-in  topic:segment:Type  SHM ring -> topic (waits for it)\n"
         << "  --udp-out topic:ip:port:Type   topic -> UDP, one datagram per message\n"
         << "  --udp-in  topic:port:Type      UDP datagrams -> topic\n"
         << "  --depth n                      samples kept by each --shm-ring-out (default 16)\n"
