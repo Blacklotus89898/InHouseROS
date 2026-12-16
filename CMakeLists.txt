@@ -25,6 +25,7 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 option(IHRS_BUILD_EXAMPLES "Build library examples" ON)
 option(IHRS_BUILD_APPS     "Build applications and tools" ON)
 option(IHRS_BUILD_TESTS    "Build unit tests" ON)
+option(IHRS_BUILD_BENCH    "Build benchmarks" ON)
 option(IHRS_WITH_ZMQ       "Enable ZeroMQ transport" ON)
 option(IHRS_WITH_MQTT      "Enable MQTT transport" OFF)
 option(IHRS_WITH_WEBRTC    "Enable WebRTC transport" OFF)
@@ -63,6 +64,10 @@ add_subdirectory(libs/algo)
 # ---------------------------------------------------------------------------
 if(IHRS_BUILD_APPS)
   add_subdirectory(apps)
+endif()
+
+if(IHRS_BUILD_BENCH)
+  add_subdirectory(bench)
 endif()
 
 if(IHRS_BUILD_TESTS)

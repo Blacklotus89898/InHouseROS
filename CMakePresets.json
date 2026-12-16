@@ -59,6 +59,7 @@
         "CMAKE_BUILD_TYPE": "Release",
         "IHRS_BUILD_EXAMPLES": "OFF",
         "IHRS_BUILD_APPS": "OFF",
+        "IHRS_BUILD_BENCH": "OFF",
         "IHRS_WITH_ZMQ": "OFF"
       }
     }

@@ -18,12 +18,38 @@ flowchart LR
     P --> M --> D --> S
 ```
 
-## Two APIs
+## Three APIs
 
 | API | Payload | Use when |
 | :--- | :--- | :--- |
 | `SharedMemoryPublisher` / `SharedMemorySubscriber` | `std::string` (first 1 KB of the segment) | Quick bridging, text/status data |
-| `GenericSHMPublisher<T>` / `GenericSHMSubscriber<T>` | any trivially copyable `T` | Structured high-rate data (best perf) |
+| `GenericSHMPublisher<T>` / `GenericSHMSubscriber<T>` | any trivially copyable `T` | Only the latest value matters and polling is fine |
+| `ShmRingPublisher<T>` / `ShmRingSubscriber<T>` | any trivially copyable `T` | Every sample matters, or latency does |
+
+## Ring buffer
+
+```cpp
+#include <ihrs/ipc/shm_ring.hpp>
+using namespace ihrs::ipc;
+
+// publisher process
+ShmRingPublisher<Imu> pub("/imu", 256); // samples kept; a power of two
+pub.publish(sample);                    // never waits
+
+// subscriber processes, any number
+ShmRingSubscriber<Imu> sub("/imu");
+Imu sample;
+switch (sub.receive(sample, std::chrono::milliseconds(10))) {
+case Recv::Got:          break; // next sample in order
+case Recv::Overwritten:  break; // newest sample; sub.dropped() counts the lost ones
+case Recv::Empty:        break; // nothing new in time
+case Recv::Disconnected: break; // nothing new, and the publisher is gone
+}
+```
+
+How it works: [design](../../docs/design/shm-ring-buffer.md). How fast it is:
+[benchmarks](../../docs/benchmarks.md). The sections below describe the two
+older APIs.
 
 ## Ownership & lifecycle
 
@@ -76,14 +102,14 @@ int main() {
 }
 ```
 
-## Known limitations
+## Known limitations of the older APIs
 
 - Latest-value semantics only: no queueing, no per-subscriber cursors.
 - Polling at a fixed rate: duplicates and skipped samples are possible
-  (the proposed [ring buffer](../../docs/design/shm-ring-buffer.md) fixes both).
+  (the [ring buffer](../../docs/design/shm-ring-buffer.md) fixes both).
 - No type or version check across processes: both sides must agree on `T`.
 
 ## Tests
 
-`tests/ipc/` — real publisher/subscriber roundtrip on a live segment plus
-prompt-stop behavior. Run with `ctest --preset debug`.
+`tests/ipc/` — round trips on live segments, prompt stop, crash recovery, and a
+ring stress test that looks for torn samples. Run with `ctest --preset debug`.

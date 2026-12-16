@@ -99,14 +99,15 @@ flowchart TD
 | [`libs/bridge`](libs/bridge/README.md) | Forwards topics to and from shared memory and UDP |
 | [`libs/algo`](libs/algo/README.md) | A*, RRT, PID, MPC, Kalman and particle filters, arm kinematics, and more |
 | [`apps`](apps/README.md) | The `bridge` tool and the demos |
+| `bench` | [Benchmarks](docs/benchmarks.md) |
 | `tests` | GoogleTest suites, one folder per library |
 | [`docs`](docs/README.md) | Architecture, decisions, roadmap |
 | [`archive`](archive/README.md) | Old experiments, not built |
 
 ## Status
 
-Pre-1.0: the API can change between releases. Next up are benchmarks and a lock-free
-shared-memory queue. See the [roadmap](docs/roadmap.md), including the known gaps.
+Pre-1.0: the API can change between releases. The [roadmap](docs/roadmap.md) lists what
+is next and the known gaps.
 
 ## Contributing
 

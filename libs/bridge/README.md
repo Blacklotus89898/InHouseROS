@@ -5,13 +5,16 @@ wire callbacks to transports by hand. Header-only.
 
 | Class | Direction |
 | :--- | :--- |
-| `ShmTopicSink<T>` | topic → shared-memory segment (creates it) |
-| `ShmTopicSource<T>` | shared-memory segment → topic (must exist) |
+| `ShmRingTopicSink<T>` | topic → shared-memory ring, every sample; `QoS::depth` sets its size |
+| `ShmRingTopicSource<T>` | shared-memory ring → topic; follows a restarted publisher |
+| `ShmTopicSink<T>` | topic → latest-value segment, written at a fixed rate |
+| `ShmTopicSource<T>` | latest-value segment → topic, polled at a fixed rate |
 | `UdpTopicSink<T>` | topic → UDP, one datagram per message |
 | `UdpTopicSource<T>` | UDP → topic; datagrams of the wrong size are dropped |
 
 `T` must be trivially copyable, and both ends must be built with the same struct:
-nothing on the wire identifies the type yet.
+nothing on the wire identifies the type yet. Sinks create their segment; sources throw
+if it does not exist.
 
 ```cpp
 #include <ihrs/bridge/udp_bridge.hpp>
@@ -26,7 +29,7 @@ The [`bridge`](../../apps/README.md) tool does the same from the command line, f
 the types compiled into it:
 
 ```bash
-bridge --shm-out /imu:/imu_shm:Imu --udp-in /cmd:9871:Text64
+bridge --shm-ring-out /imu:/imu_ring:Imu --udp-in /cmd:9871:Text64
 ```
 
 Tests: `tests/bridge/`. Wire format:

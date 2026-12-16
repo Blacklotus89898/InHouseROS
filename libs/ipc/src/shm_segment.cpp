@@ -4,6 +4,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <stdexcept>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <thread>
@@ -43,35 +44,20 @@ ShmSegment::ShmSegment(std::string name, std::size_t size, Mode mode,
         fd_ = ::shm_open(name_.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
         if (fd_ >= 0) {
             is_creator_ = true;
-            if (::ftruncate(fd_, static_cast<off_t>(size_)) != 0) {
-                const auto err = sys_error("ftruncate failed for", name_);
-                release();
-                throw err;
-            }
+            ::flock(fd_, LOCK_EX | LOCK_NB); // marks the creator as alive
+            resize_new();
         } else if (errno != EEXIST) {
             throw sys_error("shm_open (create) failed for", name_);
         }
+    } else if (mode == Mode::CreateExclusive) {
+        create_exclusive();
     }
     if (fd_ < 0) {
-        fd_ = ::shm_open(name_.c_str(), O_RDWR, 0);
+        fd_ = ::shm_open(name_.c_str(), mode == Mode::AttachReadOnly ? O_RDONLY : O_RDWR, 0);
         if (fd_ < 0) {
             throw sys_error("shm_open failed for", name_);
         }
-        // Refuse a segment another user created (or squatted) under our name:
-        // we would otherwise lock a mutex living in memory they control.
-        struct stat owner {};
-        if (::fstat(fd_, &owner) != 0 || owner.st_uid != ::geteuid()) {
-            release();
-            throw std::runtime_error("shared memory segment '" + name_ +
-                                     "' is owned by another user; refusing to attach");
-        }
-        // Group/other access (e.g. a stale 0666 segment from an older build)
-        // means another user may already have it mapped: refuse, don't chmod.
-        if ((owner.st_mode & 077) != 0) {
-            release();
-            throw std::runtime_error("shared memory segment '" + name_ +
-                                     "' is accessible by other users; unlink it and retry");
-        }
+        check_private();
         // The creator may not have called ftruncate() yet: wait for it,
         // then map whatever size it chose.
         const std::size_t needed = min_attach_size != 0 ? min_attach_size : size_;
@@ -93,7 +79,8 @@ ShmSegment::ShmSegment(std::string name, std::size_t size, Mode mode,
         }
     }
 
-    ptr_ = ::mmap(nullptr, size_, PROT_READ | PROT_WRITE, MAP_SHARED, fd_, 0);
+    const int prot = mode == Mode::AttachReadOnly ? PROT_READ : PROT_READ | PROT_WRITE;
+    ptr_ = ::mmap(nullptr, size_, prot, MAP_SHARED, fd_, 0);
     if (ptr_ == MAP_FAILED) {
         ptr_ = nullptr;
         const auto err = sys_error("mmap failed for", name_);
@@ -104,7 +91,82 @@ ShmSegment::ShmSegment(std::string name, std::size_t size, Mode mode,
 
 ShmSegment::~ShmSegment() { release(); }
 
+void ShmSegment::create_exclusive() {
+    bool created = false;
+    // Retries cover short races: a peer creating, replacing or removing the
+    // segment, or a subscriber briefly holding the lock in creator_alive().
+    wait_until(
+        [&] {
+            fd_ = ::shm_open(name_.c_str(), O_CREAT | O_RDWR, 0600);
+            if (fd_ < 0) {
+                throw sys_error("shm_open (create) failed for", name_);
+            }
+            check_private();
+            struct stat st {};
+            if (::flock(fd_, LOCK_EX | LOCK_NB) == 0 && ::fstat(fd_, &st) == 0 &&
+                st.st_nlink > 0) { // else: in use, or unlinked since we opened it
+                if (st.st_size == 0) {
+                    created = true;
+                    return true;
+                }
+                // Its creator is dead. Start from a fresh segment: subscribers
+                // may still have the old one mapped.
+                ::shm_unlink(name_.c_str());
+            }
+            ::close(fd_);
+            fd_ = -1;
+            return false;
+        },
+        std::chrono::milliseconds(100));
+    if (!created) {
+        throw std::runtime_error("shared memory segment '" + name_ +
+                                 "' already has a live publisher");
+    }
+    is_creator_ = true;
+    resize_new();
+}
+
+void ShmSegment::resize_new() {
+    if (::ftruncate(fd_, static_cast<off_t>(size_)) != 0) {
+        const auto err = sys_error("ftruncate failed for", name_);
+        release();
+        throw err;
+    }
+}
+
+void ShmSegment::check_private() {
+    // Refuse a segment another user created (or squatted) under our name:
+    // we would otherwise trust memory they control.
+    struct stat st {};
+    if (::fstat(fd_, &st) != 0 || st.st_uid != ::geteuid()) {
+        release();
+        throw std::runtime_error("shared memory segment '" + name_ +
+                                 "' is owned by another user; refusing to attach");
+    }
+    // Group/other access (e.g. a stale 0666 segment from an older build)
+    // means another user may already have it mapped: refuse, don't chmod.
+    if ((st.st_mode & 077) != 0) {
+        release();
+        throw std::runtime_error("shared memory segment '" + name_ +
+                                 "' is accessible by other users; unlink it and retry");
+    }
+}
+
+bool ShmSegment::creator_alive() const noexcept {
+    if (::flock(fd_, LOCK_SH | LOCK_NB) != 0) {
+        return true; // still locked by the creator
+    }
+    ::flock(fd_, LOCK_UN);
+    return false;
+}
+
 void ShmSegment::release() noexcept {
+    // Unlink before close: closing drops the lock, after which a new creator
+    // may own the name.
+    if (is_creator_) {
+        ::shm_unlink(name_.c_str()); // failure is fine: already gone
+        is_creator_ = false;
+    }
     if (ptr_ != nullptr) {
         ::munmap(ptr_, size_);
         ptr_ = nullptr;
@@ -112,10 +174,6 @@ void ShmSegment::release() noexcept {
     if (fd_ >= 0) {
         ::close(fd_);
         fd_ = -1;
-    }
-    if (is_creator_) {
-        ::shm_unlink(name_.c_str()); // failure is fine: already gone
-        is_creator_ = false;
     }
 }
 
