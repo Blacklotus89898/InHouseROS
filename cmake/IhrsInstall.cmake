@@ -1,0 +1,39 @@
+# Installs a library so that other projects can use it as ihrs::<name>.
+#
+#   ihrs_install_library(<name>)   target ihrs_<name>, headers in include/
+#
+# Does nothing when IHRS_INSTALL is off. The package files are added at the end
+# by ihrs_install_package().
+
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
+function(ihrs_install_library name)
+  if(NOT IHRS_INSTALL)
+    return()
+  endif()
+  set_target_properties(ihrs_${name} PROPERTIES EXPORT_NAME ${name})
+  install(TARGETS ihrs_${name} EXPORT InHouseROSTargets
+    INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+  install(DIRECTORY include/ihrs DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+    PATTERN "webrtc_*" EXCLUDE) # ihrs::transport_webrtc is not installed
+endfunction()
+
+function(ihrs_install_package)
+  if(NOT IHRS_INSTALL)
+    return()
+  endif()
+  set(destination ${CMAKE_INSTALL_LIBDIR}/cmake/InHouseROS)
+  install(EXPORT InHouseROSTargets NAMESPACE ihrs:: DESTINATION ${destination})
+  configure_package_config_file(
+    ${PROJECT_SOURCE_DIR}/cmake/InHouseROSConfig.cmake.in
+    ${PROJECT_BINARY_DIR}/InHouseROSConfig.cmake
+    INSTALL_DESTINATION ${destination})
+  # Before 1.0, a new minor version may break the API.
+  write_basic_package_version_file(${PROJECT_BINARY_DIR}/InHouseROSConfigVersion.cmake
+    COMPATIBILITY SameMinorVersion)
+  install(FILES
+    ${PROJECT_BINARY_DIR}/InHouseROSConfig.cmake
+    ${PROJECT_BINARY_DIR}/InHouseROSConfigVersion.cmake
+    DESTINATION ${destination})
+endfunction()

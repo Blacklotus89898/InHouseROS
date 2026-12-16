@@ -12,6 +12,9 @@ endfunction()
 # --- Tools ------------------------------------------------------------------
 ihrs_add_app(tools/bridge.cpp ihrs::bridge)
 ihrs_add_app(tools/ihrs.cpp ihrs::ipc)
+if(IHRS_INSTALL)
+  install(TARGETS ihrs) # not `bridge`: Linux has a command of that name (iproute2)
+endif()
 
 # --- Core: in-process pub/sub -----------------------------------------------
 ihrs_add_app(demos/core/odometry_node.cpp ihrs::core)

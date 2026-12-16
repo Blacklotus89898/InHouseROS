@@ -14,13 +14,14 @@ The only list of planned work. Decisions are in [`adr/`](adr/README.md).
 - [x] Benchmarks, with iceoryx2 and ROS 2 for comparison ([results](benchmarks.md))
 - [x] TCP and UDP transports with stoppable receivers
 - [x] Bridge between topics, shared memory and UDP
+- [x] `cmake --install` and `find_package(InHouseROS)`
 - [x] CI with AddressSanitizer, UBSan and ThreadSanitizer
 
 ## Next, in order
 
 1. [ ] **API cleanup.** The string shared-memory classes and the untyped
    `Publisher`/`Subscriber` are gone ([ADR 0014](adr/0014-typed-api-only.md)). Left: decide
-   whether the ring replaces `GenericSHM*`, use one naming style, add install and export rules.
+   whether the ring replaces `GenericSHM*`, and use one naming style.
 2. [ ] **v1.0** once the public API is stable.
 
 ## Known gaps
