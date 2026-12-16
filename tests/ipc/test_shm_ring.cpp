@@ -362,3 +362,37 @@ TEST(ShmRingTest, SurvivesKilledPublisher) {
     EXPECT_EQ(fresh.receive(out, 1s), Recv::Got);
     EXPECT_EQ(out, 99);
 }
+
+TEST(SeqlockRingTest, ReaderMayStartWithTheLatestSample) {
+    HeapRing<int> mem(4);
+    detail::RingReader<int> before(mem.get(), Start::Latest);
+    detail::RingWriter<int> writer(mem.get());
+    int got = 0;
+    EXPECT_EQ(before.try_read(got), detail::ReadResult::None); // nothing there yet
+
+    for (int i = 1; i <= 6; ++i) { // more than the ring holds
+        writer.write(i);
+    }
+    detail::RingReader<int> late(mem.get(), Start::Latest);
+    EXPECT_TRUE(late.has_new());
+    ASSERT_EQ(late.try_read(got), detail::ReadResult::Next);
+    EXPECT_EQ(got, 6);
+    EXPECT_EQ(late.try_read(got), detail::ReadResult::None); // only once
+    writer.write(7);
+    ASSERT_EQ(late.try_read(got), detail::ReadResult::Next);
+    EXPECT_EQ(got, 7);
+    EXPECT_EQ(late.dropped(), 0u); // older samples were not asked for
+}
+
+TEST(ShmRingTest, SubscriberMayStartWithTheLatestSample) {
+    const auto name = unique_name("latest");
+    ShmRingPublisher<int> pub(name, 4);
+    pub.publish(1);
+    pub.publish(2);
+    ShmRingSubscriber<int> latest(name, 0ms, Start::Latest);
+    ShmRingSubscriber<int> next(name, 0ms);
+    int got = 0;
+    ASSERT_EQ(latest.receive(got, 0ms), Recv::Got);
+    EXPECT_EQ(got, 2);
+    EXPECT_EQ(next.receive(got, 0ms), Recv::Empty);
+}

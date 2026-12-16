@@ -37,6 +37,6 @@ newest sample calls `try_receive()` until it returns `Empty`.
   [ADR 0008](0008-robust-shared-mutexes.md).
 - **A subscriber that starts late no longer gets the last value.** It waits for the next
   sample. That hurts topics that are published once, such as a map; the publisher has to
-  repeat them.
+  repeat them. (Solved later by [ADR 0018](0018-readers-choose-where-to-start.md).)
 - **Only one publisher per segment.** A second one gets an error. Several publishers can
   still share a topic inside one process, with one `ShmRingTopicSink`.

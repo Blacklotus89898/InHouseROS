@@ -14,8 +14,8 @@ Cross-process topics that behave like a short queue instead of a polled variable
 - a reader knows how many samples it missed;
 - a reader can tell that the publisher died.
 
-Non-goals: several publishers on one ring, samples for late joiners, a stable
-cross-compiler format, and platforms other than Linux.
+Non-goals: several publishers on one ring, the full history for late joiners, a
+stable cross-compiler format, and platforms other than Linux.
 
 ## Layout
 

@@ -16,6 +16,16 @@
 /// The writer never waits: it overwrites the oldest slot. Readers never write
 /// to the ring; each keeps its own position and detects overwritten slots.
 /// Protocol and correctness argument: docs/design/shm-ring-buffer.md.
+namespace ihrs::ipc {
+
+/// The first sample a new subscriber gets.
+enum class Start {
+    Next,   // the first one published after it attached
+    Latest, // the newest one already there, if any: for maps, goals, settings
+};
+
+} // namespace ihrs::ipc
+
 namespace ihrs::ipc::detail {
 
 inline constexpr std::size_t kCacheLine = 64;
@@ -179,19 +189,24 @@ struct RuntimeSize {
     [[nodiscard]] std::size_t bytes() const noexcept { return n; }
 };
 
-/// One reader's view of a ring. Starts after the samples already published.
+/// One reader's view of a ring.
 /// Not thread-safe; use one reader per thread.
 template <typename Size>
 class ByteRingReader {
 public:
     /// `capacity` and `size` are the caller's checked copies: the header is
     /// shared memory and may change, so the reader never reads them from there.
-    ByteRingReader(const void* mem, std::uint64_t capacity, Size size) noexcept
+    ByteRingReader(const void* mem, std::uint64_t capacity, Size size,
+                   Start start = Start::Next) noexcept
         : size_(size),
           header_(static_cast<const RingHeader*>(mem)),
           slots_(static_cast<const std::byte*>(mem) + sizeof(RingHeader)),
           mask_(capacity - 1),
-          next_(header_->published.load(std::memory_order_acquire) + 1) {}
+          next_(header_->published.load(std::memory_order_acquire) + 1) {
+        if (start == Start::Latest && next_ > 1) {
+            --next_;
+        }
+    }
 
     /// `out` has room for one element.
     [[nodiscard]] ReadResult try_read(std::byte* out) noexcept {
@@ -266,8 +281,8 @@ class RingReader : public ByteRingReader<FixedSize<sizeof(T)>> {
     using Base = ByteRingReader<FixedSize<sizeof(T)>>;
 
 public:
-    explicit RingReader(const void* mem) noexcept
-        : Base(mem, static_cast<const RingHeader*>(mem)->capacity, {}) {}
+    explicit RingReader(const void* mem, Start start = Start::Next) noexcept
+        : Base(mem, static_cast<const RingHeader*>(mem)->capacity, {}, start) {}
 
     [[nodiscard]] ReadResult try_read(T& out) noexcept {
         return Base::try_read(reinterpret_cast<std::byte*>(&out));
