@@ -93,16 +93,18 @@ public:
     [[nodiscard]] const std::string& name() const noexcept { return segment_.name(); }
 
 protected:
-    /// `size_of(header)` returns the element size to use, or throws.
+    /// `size_of(n)` returns the Size to use for a ring with elements of n bytes.
     template <typename SizeOf>
     RingSubscriberBase(std::string name, std::chrono::milliseconds timeout, SizeOf size_of)
         : segment_(std::move(name), sizeof(RingHeader), ShmSegment::Mode::AttachReadOnly, timeout),
-          reader_(segment_.data(), checked(timeout, size_of)) {}
+          reader_(checked_reader(timeout, size_of)) {}
     ~RingSubscriberBase() = default;
 
     [[nodiscard]] const RingHeader& header() const noexcept {
         return *static_cast<const RingHeader*>(segment_.data());
     }
+
+    [[nodiscard]] const ByteRingReader<Size>& reader() const noexcept { return reader_; }
 
     [[nodiscard]] Recv receive_bytes(std::byte* out, std::chrono::nanoseconds timeout) {
         using clock = std::chrono::steady_clock;
@@ -145,7 +147,7 @@ protected:
 
 private:
     template <typename SizeOf>
-    Size checked(std::chrono::milliseconds timeout, SizeOf size_of) const {
+    ByteRingReader<Size> checked_reader(std::chrono::milliseconds timeout, SizeOf size_of) const {
         const RingHeader& h = header();
         if (!wait_until([&h] { return h.magic.load(std::memory_order_acquire) != 0; }, timeout) ||
             h.magic.load(std::memory_order_acquire) != kRingMagic) {
@@ -156,14 +158,16 @@ private:
                                      std::to_string(h.version) + " ring; this program reads " +
                                      std::to_string(kRingVersion));
         }
-        const Size size = size_of(h);
-        if (h.element_size == 0 || h.element_size != size.bytes() ||
-            !valid_ring_capacity(h.capacity) ||
-            (segment_.size() - sizeof(RingHeader)) / slot_stride(size.bytes()) < h.capacity) {
+        // Read once, through volatile: what is checked must be what is used.
+        const std::size_t element_size = static_cast<const volatile std::uint32_t&>(h.element_size);
+        const std::uint64_t capacity = static_cast<const volatile std::uint64_t&>(h.capacity);
+        const Size size = size_of(element_size);
+        if (element_size == 0 || element_size != size.bytes() || !valid_ring_capacity(capacity) ||
+            (segment_.size() - sizeof(RingHeader)) / slot_stride(element_size) < capacity) {
             throw std::runtime_error("shared memory segment '" + name() +
                                      "' is not a ring of this element type");
         }
-        return size;
+        return ByteRingReader<Size>(segment_.data(), capacity, size);
     }
 
     ShmSegment segment_;
@@ -190,7 +194,7 @@ public:
         std::string name,
         std::chrono::milliseconds attach_timeout = detail::kDefaultAttachTimeout)
         : detail::RingSubscriberBase<Size>(std::move(name), attach_timeout,
-                                           [](const detail::RingHeader&) { return Size{}; }) {}
+                                           [](std::size_t) { return Size{}; }) {}
 
     /// Waits up to `timeout` for a sample; zero polls without sleeping.
     /// `out` holds a sample only after Got or Overwritten.

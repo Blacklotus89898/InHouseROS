@@ -160,3 +160,24 @@ TEST(RawRingSubscriberTest, RejectsADamagedHeader) {
     EXPECT_FALSE(accepted([](detail::RingHeader& h) { h.capacity = 8; }));
     EXPECT_FALSE(accepted([](detail::RingHeader& h) { h.capacity = 3; }));
 }
+
+// Regression: the buffer was sized from the live header, but the copy used the
+// size checked on attach, so a header that shrank caused a heap overflow.
+TEST(RawRingSubscriberTest, HeaderChangedAfterAttachIsIgnored) {
+    detail::ShmSegment segment("/ihrs_test_raw_changed", detail::ring_size<robot::Wheel>(4),
+                               detail::ShmSegment::Mode::CreateExclusive);
+    detail::init_ring<robot::Wheel>(segment.data(), 4);
+    detail::RingWriter<robot::Wheel> writer(segment.data());
+    RawRingSubscriber sub("/ihrs_test_raw_changed");
+
+    auto& header = *static_cast<detail::RingHeader*>(segment.data());
+    header.element_size = 1;
+    header.capacity = 1 << 20;
+    writer.write({1.5, 7, {}});
+
+    std::vector<std::byte> bytes;
+    ASSERT_EQ(sub.receive(bytes, 0ms), Recv::Got);
+    EXPECT_EQ(bytes.size(), sizeof(robot::Wheel));
+    EXPECT_EQ(sub.info().element_size, sizeof(robot::Wheel));
+    EXPECT_EQ(sub.info().capacity, 4u);
+}
