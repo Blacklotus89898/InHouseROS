@@ -4,6 +4,19 @@
 
 namespace ihrs::core {
 
+namespace {
+
+/// When to run something again that was due at `due` and ran at `now`. Being
+/// late does not move later cycles; after missing some, one runs at once and
+/// the others are skipped.
+std::chrono::steady_clock::time_point
+next_due(std::chrono::steady_clock::time_point due, std::chrono::steady_clock::duration period,
+         std::chrono::steady_clock::time_point now) {
+    return std::max(due + period, now);
+}
+
+} // namespace
+
 void Executor::add_node(Node* node) {
     if (node == nullptr) {
         return;
@@ -39,7 +52,7 @@ void Executor::run_timers(const std::chrono::steady_clock::time_point& now) {
         std::lock_guard<std::mutex> lock(timers_mutex_);
         for (Timer& t : timers_) {
             if (!t.cancelled && now >= t.next) {
-                t.next = now + t.period; // at most one fire per cycle
+                t.next = next_due(t.next, t.period, now); // at most one fire per cycle
                 due.push_back(t.id);
             }
         }
@@ -72,7 +85,7 @@ void Executor::spin(double hz) {
         const auto now = clock::now();
         const bool cycle_due = now >= next_cycle;
         if (cycle_due) {
-            next_cycle = now + period;
+            next_cycle = next_due(next_cycle, period, now);
             run_timers(now);
         }
         // One batch only: messages that callbacks publish wait for the next

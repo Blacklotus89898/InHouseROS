@@ -48,7 +48,8 @@ public:
     void add_node(Node* node);
 
     /// Runs until stop() is called. `hz` (> 0) is the rate of timers and
-    /// Node::on_update(); messages do not wait for it.
+    /// Node::on_update(); messages do not wait for it. A late cycle does not
+    /// delay the following ones, and missed cycles are not made up for.
     void spin(double hz);
 
     /// Requests the loop to exit; safe to call from any thread and from

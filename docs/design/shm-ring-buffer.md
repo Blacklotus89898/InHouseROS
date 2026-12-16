@@ -93,8 +93,8 @@ alive until the child exits or calls `exec()`.
 
 ## Limits
 
-- Only x86-64 has been tested. The argument above relies on the C++ memory model, not
-  on x86, but weaker hardware such as ARM could expose a mistake that x86 hides.
+- CI tests the ring on x86-64 and ARM64. Passing tests do not prove the protocol: the
+  argument above does, and it relies only on the C++ memory model.
 - The subscriber copies each sample out. Large payloads would gain from reading in
   place, as iceoryx2 does.
 - The header checks the element size, not the type: two structs of the same size are

@@ -3,10 +3,13 @@
 #include <ihrs/core/typed.hpp>
 
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <ctime>
+#include <functional>
 #include <thread>
+#include <vector>
 
 using namespace ihrs::core;
 
@@ -168,4 +171,62 @@ TEST(ExecutorTest, IdleExecutorSleeps) {
   spinner.join();
   EXPECT_EQ(used.tv_sec, 0);
   EXPECT_LT(used.tv_nsec, 100'000'000);
+}
+
+// Regression: the next cycle was planned from the late wake-up, so every delay
+// was kept for good and spin(200) ran at about 196 Hz.
+TEST(ExecutorTest, LateCyclesDoNotLowerTheRate) {
+  Context ctx;
+  auto handle = ctx.create_node("n");
+  auto pub = handle.create_publisher<Ping>("/ping");
+  auto sub = handle.create_subscriber<Ping>(
+      "/ping", [](const Ping&) { std::this_thread::sleep_for(36ms); });
+  std::atomic<int> cycles{0};
+  std::atomic<int> fired{0};
+
+  struct Node20ms : Node {
+    std::function<void()> update;
+    void on_update(double) override { update(); }
+  } node;
+  node.update = [&] {
+    if (cycles++ % 2 == 0) {
+      pub->publish(Ping{0}); // makes the next 20 ms cycle start 16 ms late
+    }
+  };
+  Executor exec(ctx);
+  exec.add_node(&node);
+  (void)exec.add_timer(20ms, [&] { ++fired; });
+
+  std::thread spinner([&] { exec.spin(50.0); });
+  std::this_thread::sleep_for(1000ms);
+  exec.stop();
+  spinner.join();
+  EXPECT_GE(cycles.load(), 43); // 50 expected; 36 with the bug
+  EXPECT_GE(fired.load(), 43);
+}
+
+TEST(ExecutorTest, DoesNotRushToCatchUpAfterALongStall) {
+  using clock = std::chrono::steady_clock;
+  std::vector<clock::time_point> updates;
+  struct Recorder : Node {
+    std::vector<clock::time_point>* out = nullptr;
+    void on_update(double) override {
+      out->push_back(clock::now());
+      if (out->size() == 1) {
+        std::this_thread::sleep_for(300ms);
+      }
+    }
+  } node;
+  node.out = &updates;
+  Executor exec;
+  exec.add_node(&node);
+  std::thread spinner([&] { exec.spin(100.0); });
+  std::this_thread::sleep_for(500ms);
+  exec.stop();
+  spinner.join();
+
+  ASSERT_GE(updates.size(), 3u);
+  const auto soon = std::count_if(updates.begin() + 1, updates.end(),
+                                  [&](auto t) { return t < updates[1] + 50ms; });
+  EXPECT_LE(soon, 7); // one every 10 ms, plus one at once; 30 were missed
 }
