@@ -15,6 +15,9 @@ nothing on the wire identifies the type yet. Sinks create their segment; sources
 wait until it exists, so programs can start in any order
 ([ADR 0017](../../docs/adr/0017-sources-wait-for-their-publisher.md)).
 
+A source delivers samples published after it connected. Pass `ihrs::ipc::Start::Latest` to
+get the newest earlier one first, for example for a map that is published once.
+
 ```cpp
 #include <ihrs/bridge/udp_bridge.hpp>
 #include <ihrs/core/context.hpp>

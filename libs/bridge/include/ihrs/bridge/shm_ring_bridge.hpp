@@ -61,12 +61,18 @@ private:
 /// source looks for one every 50 ms. The constructor throws std::runtime_error
 /// if there is one but its ring cannot be used, such as one of another type size;
 /// with a publisher like that arriving later, connected() stays false.
+///
+/// With ipc::Start::Latest it first publishes the newest sample that is already
+/// in the ring, for each publisher it finds. Create the topic's subscribers
+/// before the source, or they miss it.
 template <typename T>
 class ShmRingTopicSource final {
 public:
-    ShmRingTopicSource(core::NodeHandle node, const std::string& topic, std::string segment)
+    ShmRingTopicSource(core::NodeHandle node, const std::string& topic, std::string segment,
+                       ipc::Start start = ipc::Start::Next)
         : node_(std::move(node)),
-          input_(std::make_shared<Input>(node_.create_publisher<T>(topic), std::move(segment))) {
+          input_(std::make_shared<Input>(node_.create_publisher<T>(topic), std::move(segment),
+                                         start)) {
         node_.add_source(input_);
     }
 
@@ -84,8 +90,9 @@ public:
 private:
     class Input final : public core::EventSource {
     public:
-        Input(std::shared_ptr<core::Pub<T>> pub, std::string segment)
+        Input(std::shared_ptr<core::Pub<T>> pub, std::string segment, ipc::Start start)
             : segment_(std::move(segment)),
+              start_(start),
               pub_(std::move(pub)) {
             try {
                 ring_ = attach();
@@ -132,7 +139,7 @@ private:
 
         /// Null if the publisher is dead; throws like ShmRingSubscriber.
         [[nodiscard]] std::shared_ptr<Ring> attach() const {
-            auto ring = std::make_shared<Ring>(segment_, std::chrono::milliseconds(0));
+            auto ring = std::make_shared<Ring>(segment_, std::chrono::milliseconds(0), start_);
             return ring->publisher_alive() ? ring : nullptr;
         }
 
@@ -170,6 +177,7 @@ private:
         }
 
         const std::string segment_;
+        const ipc::Start start_;
         const std::shared_ptr<core::Pub<T>> pub_;
         std::mutex mutex_; // guards the members below, except dropped_
         std::shared_ptr<Ring> ring_;

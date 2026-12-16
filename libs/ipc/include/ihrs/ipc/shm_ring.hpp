@@ -95,9 +95,10 @@ public:
 protected:
     /// `size_of(n)` returns the Size to use for a ring with elements of n bytes.
     template <typename SizeOf>
-    RingSubscriberBase(std::string name, std::chrono::milliseconds timeout, SizeOf size_of)
+    RingSubscriberBase(std::string name, std::chrono::milliseconds timeout, SizeOf size_of,
+                       Start start = Start::Next)
         : segment_(std::move(name), sizeof(RingHeader), ShmSegment::Mode::AttachReadOnly, timeout),
-          reader_(checked_reader(timeout, size_of)) {}
+          reader_(checked_reader(timeout, size_of, start)) {}
     ~RingSubscriberBase() = default;
 
     [[nodiscard]] const RingHeader& header() const noexcept {
@@ -156,7 +157,8 @@ private:
     }
 
     template <typename SizeOf>
-    ByteRingReader<Size> checked_reader(std::chrono::milliseconds timeout, SizeOf size_of) const {
+    ByteRingReader<Size> checked_reader(std::chrono::milliseconds timeout, SizeOf size_of,
+                                        Start start) const {
         const RingHeader& h = header();
         if (!wait_until([&h] { return h.magic.load(std::memory_order_acquire) != 0; }, timeout)) {
             throw NoPublisherError("shared memory segment '" + name() + "' is not ready");
@@ -176,7 +178,7 @@ private:
             (segment_.size() - sizeof(RingHeader)) / slot_stride(element_size) < capacity) {
             refuse("is not a ring of this element type");
         }
-        return ByteRingReader<Size>(segment_.data(), capacity, size);
+        return ByteRingReader<Size>(segment_.data(), capacity, size, start);
     }
 
     ShmSegment segment_;
@@ -185,8 +187,8 @@ private:
 
 } // namespace detail
 
-/// Reads samples from a ShmRingPublisher<T>, starting with the first one
-/// published after construction. Maps the segment read-only.
+/// Reads samples from a ShmRingPublisher<T>, by default starting with the first
+/// one published after construction (see Start). Maps the segment read-only.
 ///
 /// After Disconnected, create a new subscriber to follow a restarted
 /// publisher. Not thread-safe; use one subscriber per thread.
@@ -202,9 +204,10 @@ public:
     /// elements of sizeof(T).
     explicit ShmRingSubscriber(
         std::string name,
-        std::chrono::milliseconds attach_timeout = detail::kDefaultAttachTimeout)
-        : detail::RingSubscriberBase<Size>(std::move(name), attach_timeout,
-                                           [](std::size_t) { return Size{}; }) {}
+        std::chrono::milliseconds attach_timeout = detail::kDefaultAttachTimeout,
+        Start start = Start::Next)
+        : detail::RingSubscriberBase<Size>(
+              std::move(name), attach_timeout, [](std::size_t) { return Size{}; }, start) {}
 
     /// Waits up to `timeout` for a sample; zero polls without sleeping.
     /// `out` holds a sample only after Got or Overwritten.

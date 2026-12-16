@@ -35,6 +35,13 @@ How it works: [design](../../docs/design/shm-ring-buffer.md). How fast it is:
 If only the newest sample matters, call `try_receive()` until it returns `Empty` and keep
 the last one.
 
+A subscriber gets the samples published after it attached. For a topic that is published
+once, such as a map, let it start with the newest one already there:
+
+```cpp
+ShmRingSubscriber<Map> sub("/map", std::chrono::seconds(2), Start::Latest);
+```
+
 ## Ownership and lifecycle
 
 - The publisher creates the segment and removes it on destruction. There is one publisher
@@ -50,7 +57,6 @@ the last one.
 
 ## Limits
 
-- A subscriber gets samples published after it attached, not the last one before that.
 - Only the size of `T` is checked, not its name or fields: both sides must be built with
   the same struct.
 

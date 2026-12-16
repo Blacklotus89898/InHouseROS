@@ -357,3 +357,37 @@ TEST(ShmRingBridgeTest, SinkNamesItsTopicInTheRing) {
     EXPECT_EQ(info->topic, "/named");
     EXPECT_EQ(info->type, "Sample");
 }
+
+// For topics that are published once, such as a map: neither side has to be
+// first, and nobody has to repeat the message.
+TEST(ShmRingBridgeTest, SourceMayStartWithTheLatestSample) {
+    core::Context ctx;
+    auto node = ctx.create_node("n");
+    const std::string segment = "/ihrs_test_ring_latest";
+    std::vector<int> got;
+    std::mutex mutex;
+    const auto received = [&](std::vector<int> expected) {
+        return eventually([&] {
+            std::lock_guard<std::mutex> lock(mutex);
+            return got == expected;
+        });
+    };
+    auto sub = node.create_subscriber<Sample>("/s", [&](const Sample& s) {
+        std::lock_guard<std::mutex> lock(mutex);
+        got.push_back(s.seq);
+    });
+
+    auto writer = std::make_unique<ipc::ShmRingPublisher<Sample>>(segment, 8);
+    writer->publish(Sample{0.0, 1});
+    writer->publish(Sample{0.0, 2});
+    bridge::ShmRingTopicSource<Sample> source(node, "/s", segment, ipc::Start::Latest);
+    Spinner spinner(ctx);
+    EXPECT_TRUE(received({2}));
+
+    // A new publisher may well publish before the source has found it.
+    writer.reset();
+    ASSERT_TRUE(eventually([&] { return !source.connected(); }));
+    writer = std::make_unique<ipc::ShmRingPublisher<Sample>>(segment, 8);
+    writer->publish(Sample{0.0, 3});
+    EXPECT_TRUE(received({2, 3}));
+}

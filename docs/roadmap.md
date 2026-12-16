@@ -28,7 +28,8 @@ The only list of planned work. Decisions are in [`adr/`](adr/README.md).
 - `QoS::depth` sets the size of shared-memory rings only; in-process topics and the
   other bridges ignore it.
 - The ring buffer is tested on x86-64 and ARM64, but its speed was only measured on x86-64.
-- A subscriber that starts late does not get the last sample of a ring, only later ones.
+- Subscribers inside one process do not get samples published before they subscribed. Ring
+  readers can ask for the latest one.
 - UDP packets carry no type or version tag. Rings check the element size only; their
   type name is for display.
 - `ihrs topic` sees shared-memory rings only, not topics that stay inside one process.
