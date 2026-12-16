@@ -105,13 +105,13 @@ classDiagram
         -max_pending_ : size_t
     }
 
-    class Publisher {
-        +publish(MessagePtr) void
+    class Pub~T~ {
+        +publish(const T&) void
         +topic() string
     }
 
-    class Subscriber {
-        +Subscriber(topic, cb)
+    class Sub~T~ {
+        callback(const T&)
         -token_ : Token
         -unsubscribe on destruction
     }
@@ -129,9 +129,9 @@ classDiagram
         +onUpdate(dt) void
     }
 
-    Message <|-- Pose2DMsg : user defined
-    Publisher --> Broker : enqueue
-    Subscriber --> Broker : register and remove
+    Message <|-- TypedMessage~T~
+    Pub~T~ --> Broker : enqueue
+    Sub~T~ --> Broker : register and remove
     Broker o-- Message : shared_ptr queue
     Executor --> Broker : spinOnce
     Executor o-- Node : raw pointer
@@ -142,7 +142,7 @@ Key decisions:
 | Decision | Rationale |
 | :--- | :--- |
 | Broker is owned by a `Context` | `Context::global()` preserves the simple default; local contexts give isolation and DI for tests |
-| RAII `Subscriber` with tokens | Destroying a subscriber can never leave a dangling callback |
+| RAII `Sub<T>` with tokens | Destroying a subscriber can never leave a dangling callback |
 | Bounded queue, drop-oldest | A slow consumer can never block a high-rate publisher; drops are observable via `droppedCount()` |
 | Callbacks run in `spinOnce()` | Single-threaded execution per process — no callback races, like ROS 1 spin model |
 | `Node` is a plain object | Executor stores a reference; lifetime is explicit and cheap |
@@ -263,7 +263,7 @@ flowchart LR
     subgraph SHM["POSIX shared memory segment (/dev/shm/&lt;name&gt;)"]
         MUTEX["pthread_mutex_t\nprocess-shared"]
         INIT["atomic&lt;bool&gt;\ninitialized"]
-        MSG["char message[...]\nlatest payload"]
+        MSG["latest payload"]
     end
 
     subgraph PUB["Publisher process"]

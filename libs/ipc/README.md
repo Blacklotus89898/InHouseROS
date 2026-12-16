@@ -3,28 +3,12 @@
 Cross-process pub/sub over POSIX shared memory — the ultra-low-latency path
 for high-rate data (IMU, encoders) between processes on the same machine.
 
-```mermaid
-flowchart LR
-    subgraph PUBPROC["Publisher process"]
-        P["SharedMemoryPublisher\nor GenericSHMPublisher&lt;T&gt;"]
-    end
-    subgraph SHM["/dev/shm/&lt;name&gt;"]
-        M["process-shared\npthread_mutex"]
-        D["latest payload"]
-    end
-    subgraph SUBPROC["Subscriber process"]
-        S["SharedMemorySubscriber\nor GenericSHMSubscriber&lt;T&gt;"]
-    end
-    P --> M --> D --> S
-```
+| API | Use when |
+| :--- | :--- |
+| `ShmRingPublisher<T>` / `ShmRingSubscriber<T>` | Every sample matters, or latency does |
+| `GenericSHMPublisher<T>` / `GenericSHMSubscriber<T>` | Only the latest value matters and polling is fine |
 
-## Three APIs
-
-| API | Payload | Use when |
-| :--- | :--- | :--- |
-| `SharedMemoryPublisher` / `SharedMemorySubscriber` | `std::string` (first 1 KB of the segment) | Quick bridging, text/status data |
-| `GenericSHMPublisher<T>` / `GenericSHMSubscriber<T>` | any trivially copyable `T` | Only the latest value matters and polling is fine |
-| `ShmRingPublisher<T>` / `ShmRingSubscriber<T>` | any trivially copyable `T` | Every sample matters, or latency does |
+`T` is any trivially copyable type. For text, use a struct with a `char` array.
 
 ## Ring buffer
 
@@ -52,8 +36,8 @@ Pass the topic name as a third argument to have it shown by
 own tool, see `ihrs/ipc/ring_info.hpp`.
 
 How it works: [design](../../docs/design/shm-ring-buffer.md). How fast it is:
-[benchmarks](../../docs/benchmarks.md). The sections below describe the two
-older APIs.
+[benchmarks](../../docs/benchmarks.md). The rest of this page is about the
+latest-value API.
 
 ## Ownership & lifecycle
 
@@ -67,14 +51,12 @@ older APIs.
 - Generic endpoints reject a `shm_size` smaller than the segment layout
   (`std::invalid_argument`); pass `sizeof(ihrs::ipc::detail::GenericLayout<T>)`
   or more. Only the creator's size matters: attachers need the layout to fit
-  and map whatever size the creator chose. The legacy string endpoints round
-  the size up to their fixed layout.
+  and map whatever size the creator chose.
 - Segments are owner-only (`0600`); attaching to a segment owned by another
   user is refused.
 - Endpoints own their segment name (`std::string`) and are not copyable.
 - `run()` blocks until `stop()`, which is async-signal-safe: call it from your
-  own `SIGINT` handler. (The legacy string endpoints still install
-  process-wide `SIGINT`/`SIGTERM` handlers; they are scheduled for removal.)
+  own `SIGINT` handler.
 - Constructors throw instead of calling `exit()` (library code must not
   terminate the host process).
 - The shared mutex is robust: if a process dies holding it, the next locker
@@ -106,7 +88,7 @@ int main() {
 }
 ```
 
-## Known limitations of the older APIs
+## Known limitations of the latest-value API
 
 - Latest-value semantics only: no queueing, no per-subscriber cursors.
 - Polling at a fixed rate: duplicates and skipped samples are possible

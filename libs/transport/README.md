@@ -32,24 +32,29 @@ Receivers (inbound):
   callbacks and vice versa — frame your protocol above this layer. UDP
   preserves datagram boundaries but may drop or reorder.
 
-## Example: SHM → UDP bridge
+## Example: shared memory to UDP
 
-For typed topics, use [`ihrs::bridge`](../bridge/README.md) instead.
+To forward a topic, use [`ihrs::bridge`](../bridge/README.md) instead.
 
 ```cpp
-#include <ihrs/ipc/shm_subscriber.hpp>
+#include <ihrs/ipc/shm_ring.hpp>
 #include <ihrs/transport/udp_sender.hpp>
 
 int main() {
     ihrs::transport::UDPSender udp;
     udp.connect("192.168.1.20", 9870);
 
-    ihrs::ipc::SharedMemorySubscriber sub(
-        "/imu", 4096,
-        [&](const std::string& msg) { udp.send(msg); },
-        200);
-
-    sub.run();  // blocks; Ctrl+C or stop() from another thread exits
+    ihrs::ipc::ShmRingSubscriber<Imu> sub("/imu");
+    Imu sample;
+    for (;;) {
+        const auto r = sub.receive(sample, std::chrono::seconds(1));
+        if (r == ihrs::ipc::Recv::Disconnected) {
+            return 0; // the publisher is gone
+        }
+        if (r != ihrs::ipc::Recv::Empty) {
+            udp.send(std::as_bytes(std::span(&sample, 1)));
+        }
+    }
 }
 ```
 

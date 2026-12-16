@@ -107,7 +107,8 @@ private:
 ///
 /// The callback runs on the thread calling Broker::spinOnce() and receives
 /// `const T&` valid only for the duration of the call. Messages of foreign
-/// types arriving on the same topic (untyped-API mixing) are ignored.
+/// types arriving on the same topic (published through the Broker directly) are
+/// ignored.
 template <typename T>
 class Sub final {
     static_assert(is_wire_compatible_v<T>,
