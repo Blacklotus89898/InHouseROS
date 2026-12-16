@@ -1,3 +1,5 @@
+> **Historical document, not maintained.** See the [documentation index](../README.md) for the current state.
+
 # V2 ROS version
 
 ## Feature

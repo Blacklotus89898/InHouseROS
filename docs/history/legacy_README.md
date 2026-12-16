@@ -1,3 +1,5 @@
+> **Historical document, not maintained.** See the [documentation index](../README.md) for the current state.
+
 # InHouseROS
 
 ![Language](https://img.shields.io/badge/language-C%2B%2B-blue.svg)

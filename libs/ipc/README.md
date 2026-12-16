@@ -76,11 +76,11 @@ int main() {
 }
 ```
 
-## Known limitations (see roadmap)
+## Known limitations
 
 - Latest-value semantics only: no queueing, no per-subscriber cursors.
 - Polling at a fixed rate: duplicates and skipped samples are possible
-  (Stage 3 replaces this with a ring buffer and futex wake-ups).
+  (the proposed [ring buffer](../../docs/design/shm-ring-buffer.md) fixes both).
 - No type or version check across processes: both sides must agree on `T`.
 
 ## Tests

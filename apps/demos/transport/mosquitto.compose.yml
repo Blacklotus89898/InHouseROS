@@ -1,15 +1,8 @@
-version: '3.8'
-
+# Local MQTT broker for the mqtt_demo_* programs. No authentication, so it is
+# only published on localhost.
 services:
   mqtt:
-    image: eclipse-mosquitto:latest
-    container_name: mqtt-broker
+    image: eclipse-mosquitto:2
+    command: mosquitto -c /mosquitto-no-auth.conf
     ports:
-      - "1883:1883"   # MQTT
-      - "9001:9001"   # WebSockets (optional)
-    volumes:
-      - ./mosquitto/config:/mosquitto/config
-      - ./mosquitto/data:/mosquitto/data
-      - ./mosquitto/log:/mosquitto/log
-    restart: unless-stopped
-
+      - "127.0.0.1:1883:1883"

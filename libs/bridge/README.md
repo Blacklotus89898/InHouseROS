@@ -1,0 +1,33 @@
+# ihrs::bridge
+
+Connects typed topics to shared memory and UDP, so an application does not have to
+wire callbacks to transports by hand. Header-only.
+
+| Class | Direction |
+| :--- | :--- |
+| `ShmTopicSink<T>` | topic → shared-memory segment (creates it) |
+| `ShmTopicSource<T>` | shared-memory segment → topic (must exist) |
+| `UdpTopicSink<T>` | topic → UDP, one datagram per message |
+| `UdpTopicSource<T>` | UDP → topic; datagrams of the wrong size are dropped |
+
+`T` must be trivially copyable, and both ends must be built with the same struct:
+nothing on the wire identifies the type yet.
+
+```cpp
+#include <ihrs/bridge/udp_bridge.hpp>
+#include <ihrs/core/context.hpp>
+
+auto node = ihrs::core::Context::global().create_node("robot");
+ihrs::bridge::UdpTopicSink<Imu> sink(node, "/imu", "192.168.1.20", 9870);
+// everything published on /imu is now sent over UDP while the executor spins
+```
+
+The [`bridge`](../../apps/README.md) tool does the same from the command line, for
+the types compiled into it:
+
+```bash
+bridge --shm-out /imu:/imu_shm:Imu --udp-in /cmd:9871:Text64
+```
+
+Tests: `tests/bridge/`. Wire format:
+[ADR 0002](../../docs/adr/0002-one-udp-datagram-per-message.md).

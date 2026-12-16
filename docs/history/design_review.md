@@ -1,3 +1,5 @@
+> **Historical document, not maintained.** See the [documentation index](../README.md) for the current state.
+
 # Architecture & Code Design Review
 
 Status: post-reorganization review (2026-09). **Superseded in part:** a

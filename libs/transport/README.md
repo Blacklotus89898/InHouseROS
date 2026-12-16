@@ -1,8 +1,8 @@
 # ihrs::transport
 
-Network transports behind one small interface: TCP and UDP are always
-built; ZeroMQ, MQTT and WebRTC compile only when their dependencies are
-found (feature options `IHRS_WITH_*`).
+Network transports behind one small interface. TCP and UDP are always built.
+WebRTC is a separate optional target, `ihrs::transport_webrtc`; ZeroMQ and MQTT
+exist only as demos. Setup: [optional transports](../../docs/guides/optional-transports.md).
 
 ```mermaid
 flowchart TD
@@ -33,6 +33,8 @@ Receivers (inbound):
   preserves datagram boundaries but may drop or reorder.
 
 ## Example: SHM → UDP bridge
+
+For typed topics, use [`ihrs::bridge`](../bridge/README.md) instead.
 
 ```cpp
 #include <ihrs/ipc/shm_subscriber.hpp>

@@ -1,13 +1,21 @@
 # Architecture Decision Records
 
-One short file per design decision (format: `0000-template.md`). An ADR is
-never edited after acceptance except to mark it superseded; write a new one.
+One short file per design decision. Copy [`0000-template.md`](0000-template.md),
+take the next number and add a row here. An accepted ADR is not rewritten: to
+change a decision, write a new ADR and mark the old one superseded.
 
 | ADR | Decision | Status |
 | :-- | :--- | :--- |
-| [0001](0001-cancel-queued-tasks-on-unsubscribe.md) | Cancel queued broker tasks on unsubscribe (liveness flag) | Accepted |
-| [0002](0002-one-udp-datagram-per-message.md) | One UDP datagram per message, no length prefix | Accepted |
+| [0001](0001-cancel-queued-tasks-on-unsubscribe.md) | Cancel queued broker tasks on unsubscribe | Accepted |
+| [0002](0002-one-udp-datagram-per-message.md) | Send one UDP datagram per message, no length prefix | Accepted |
 | [0003](0003-shm-segment-attach-protocol.md) | RAII `ShmSegment` with a bounded attach protocol | Accepted |
+| [0004](0004-context-owns-the-broker.md) | Let a `Context` own the broker, with a global default | Accepted |
+| [0005](0005-queue-on-publish-dispatch-on-one-thread.md) | Queue on publish, dispatch on one thread, drop the oldest when full | Accepted |
+| [0006](0006-trivially-copyable-or-codec.md) | Require payloads to be trivially copyable or to have a `Codec<T>` | Accepted |
+| [0007](0007-bind-each-topic-to-one-type.md) | Bind each topic to one payload type by hash | Accepted |
+| [0008](0008-robust-shared-mutexes.md) | Guard shared memory with robust process-shared mutexes | Accepted |
+| [0009](0009-optional-dependencies-compile-out.md) | Keep dependencies optional and compile them out when missing | Accepted |
+| [0010](0010-shm-ring-buffer.md) | Replace the single-slot segment with a lock-free ring buffer | Proposed |
 
-Earlier decisions are recorded in `docs/design_review.md` and the stage plans;
-they will be converted to ADRs during the docs cleanup.
+ADRs 0004–0009 record decisions made in September 2026 and were written down
+later, so their dates are older than 0001–0003.

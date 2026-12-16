@@ -1,3 +1,5 @@
+> **Historical document, not maintained.** See the [documentation index](../README.md) for the current state.
+
 # Stage 2 Implementation Plan — Unified Typed Topics
 
 *The plan for the next step, per [`architecture_evolution.md`](architecture_evolution.md).

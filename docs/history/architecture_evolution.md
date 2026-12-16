@@ -1,7 +1,9 @@
+> **Historical document, not maintained.** See the [documentation index](../README.md) for the current state.
+
 # Architecture Evolution Review
 
 *A critical review of the current design and a proposal for where the system
-should go next. Companion to [`architecture.md`](architecture.md) (what is)
+should go next. Companion to [`architecture.md`](../architecture.md) (what is)
 and [`design_review.md`](design_review.md) (code-level findings).*
 
 ---
@@ -196,7 +198,7 @@ flowchart LR
 | **4 — Discovery & tooling** | Topic registry endpoint, `ihrs topics` CLI, latency/loss counters exposed, optional ZMQ-backed NetTransport | M |
 
 > **Status:** Stages 1–2 delivered. **Stage 3 is next** — working plan in
-> [`stage3_plan.md`](stage3_plan.md) (Stage 2's plan remains in
+> [`stage3_plan.md`](../design/shm-ring-buffer.md) (Stage 2's plan remains in
 > [`stage2_plan.md`](stage2_plan.md) for reference).
 
 Sequencing logic: Stage 1 removes the singleton ceiling so Stage 2's

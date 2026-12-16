@@ -5,7 +5,7 @@ Topics, type-erased messages, a thread-safe broker and a fixed-rate executor.
 
 ```mermaid
 flowchart LR
-    PUB["Publisher\nodom topic"] -->|enqueue| BROKER["Broker\nsingleton, bounded queue"]
+    PUB["Publisher\nodom topic"] -->|enqueue| BROKER["Broker\nbounded queue"]
     BROKER -->|spinOnce| EXEC["Executor\nfixed-rate loop"]
     EXEC -->|onUpdate dt| NODE["Node\nyour robot logic"]
     SUB["Subscriber\nRAII token"] -->|register| BROKER
@@ -33,9 +33,8 @@ flowchart LR
   Inspect it in your telemetry if you care about message loss.
 - **Lifetime**: `Subscriber` must not outlive its callback's captures; a
   `Node` must outlive the `Executor` it was added to.
-- **Threading**: `Executor::stop()` may be called from any thread *except*
-  the one running `spin()` (call it from a signal-handler thread, another
-  thread, or a node callback).
+- **Threading**: `Executor::stop()` may be called from any thread and from
+  inside a callback. It locks a mutex, so do not call it from a signal handler.
 
 ## Minimal example
 
