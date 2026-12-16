@@ -5,6 +5,7 @@ The only list of planned work. Decisions are in [`adr/`](adr/README.md).
 ## Done
 
 - [x] In-process pub/sub: bounded queue, RAII subscriptions, timers, prompt stop
+- [x] Executor that wakes on messages ([ADR 0011](adr/0011-wake-the-executor-on-publish.md))
 - [x] Typed topics with compile-time payload checks
 - [x] Shared-memory pub/sub with crash recovery
 - [x] Lock-free shared-memory ring buffer ([design](design/shm-ring-buffer.md))
@@ -15,14 +16,11 @@ The only list of planned work. Decisions are in [`adr/`](adr/README.md).
 
 ## Next, in order
 
-1. [ ] **Event-driven executor.** Wake when a message is queued instead of at the next
-   tick. The tick costs about 0.5 ms at 1 kHz, far more than any transport
-   ([benchmarks](benchmarks.md)).
-2. [ ] **Topic discovery and an `ihrs topic` command** to list and echo topics
+1. [ ] **Topic discovery and an `ihrs topic` command** to list and echo topics
    from another process.
-3. [ ] **API cleanup.** Remove the string shared-memory classes and the untyped
+2. [ ] **API cleanup.** Remove the string shared-memory classes and the untyped
    `Publisher`/`Subscriber`; decide whether the ring replaces `GenericSHM*`; use one naming style; add install and export rules.
-4. [ ] **v1.0** once the public API is stable.
+3. [ ] **v1.0** once the public API is stable.
 
 ## Known gaps
 

@@ -1,9 +1,11 @@
 #include <ihrs/core/executor.hpp>
 #include <ihrs/core/node.hpp>
+#include <ihrs/core/typed.hpp>
 
 #include <gtest/gtest.h>
 #include <atomic>
 #include <chrono>
+#include <ctime>
 #include <thread>
 
 using namespace ihrs::core;
@@ -57,4 +59,113 @@ TEST(ExecutorTest, IgnoreNullNodes) {
   std::thread spinner([&] { exec.spin(100.0); });
   exec.stop();
   spinner.join();
+}
+
+// --- Event-driven dispatch ----------------------------------------------------
+
+namespace {
+
+using namespace std::chrono_literals;
+
+struct Ping {
+  int hop;
+};
+
+/// Polls `ready` until it holds or `limit` has passed.
+template <typename F>
+bool within(std::chrono::milliseconds limit, F ready) {
+  const auto deadline = std::chrono::steady_clock::now() + limit;
+  while (!ready()) {
+    if (std::chrono::steady_clock::now() > deadline) {
+      return false;
+    }
+    std::this_thread::sleep_for(1ms);
+  }
+  return true;
+}
+
+} // namespace
+
+TEST(ExecutorTest, DeliversMessagesWithoutWaitingForTheNextCycle) {
+  Context ctx;
+  auto node = ctx.create_node("n");
+  std::atomic<int> received{0};
+  auto sub = node.create_subscriber<Ping>("/ping", [&](const Ping&) { ++received; });
+  auto pub = node.create_publisher<Ping>("/ping");
+  Executor exec(ctx);
+
+  std::thread spinner([&] { exec.spin(0.1); }); // 10 s cycle
+  std::this_thread::sleep_for(50ms);            // the first cycle is over
+  pub->publish(Ping{0});
+  EXPECT_TRUE(within(1000ms, [&] { return received == 1; }));
+  exec.stop();
+  spinner.join();
+}
+
+TEST(ExecutorTest, MessagesPublishedByCallbacksDoNotWaitEither) {
+  Context ctx;
+  auto node = ctx.create_node("n");
+  auto pub = node.create_publisher<Ping>("/ping");
+  std::atomic<int> last{0};
+  auto sub = node.create_subscriber<Ping>("/ping", [&](const Ping& p) {
+    last = p.hop;
+    if (p.hop < 5) {
+      pub->publish(Ping{p.hop + 1});
+    }
+  });
+  Executor exec(ctx);
+
+  std::thread spinner([&] { exec.spin(0.1); });
+  std::this_thread::sleep_for(50ms);
+  pub->publish(Ping{1});
+  EXPECT_TRUE(within(1000ms, [&] { return last == 5; }));
+  exec.stop();
+  spinner.join();
+}
+
+// A callback that keeps publishing never lets the queue run empty.
+TEST(ExecutorTest, EndlessMessagesChangeNeitherUpdateNorTimerRate) {
+  Context ctx;
+  auto handle = ctx.create_node("n");
+  auto pub = handle.create_publisher<Ping>("/ping");
+  std::atomic<int> messages{0};
+  auto sub = handle.create_subscriber<Ping>("/ping", [&](const Ping& p) {
+    ++messages;
+    pub->publish(p);
+  });
+  CounterNode node;
+  Executor exec(ctx);
+  exec.addNode(&node);
+  std::atomic<int> fired{0};
+  (void)exec.addTimer(1ms, [&] { ++fired; }); // shorter than the cycle
+
+  pub->publish(Ping{0});
+  const auto t0 = std::chrono::steady_clock::now();
+  std::thread spinner([&] { exec.spin(100.0); });
+  std::this_thread::sleep_for(300ms);
+  exec.stop(); // must get through although work is always pending
+  spinner.join();
+  const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - t0;
+
+  const int most = static_cast<int>(elapsed.count() * 100.0) + 1;
+  EXPECT_GE(node.count.load(), 5);
+  EXPECT_LE(node.count.load(), most);
+  EXPECT_GE(fired.load(), 5);
+  EXPECT_LE(fired.load(), most);
+  EXPECT_GT(messages.load(), 10 * node.count.load());
+}
+
+TEST(ExecutorTest, IdleExecutorSleeps) {
+  Context ctx;
+  Executor exec(ctx);
+  timespec used{};
+  std::thread spinner([&] {
+    exec.spin(1.0);
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &used);
+  });
+  std::this_thread::sleep_for(300ms);
+  exec.stop();
+  spinner.join();
+  EXPECT_EQ(used.tv_sec, 0);
+  EXPECT_LT(used.tv_nsec, 100'000'000);
 }

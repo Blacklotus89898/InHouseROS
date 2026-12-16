@@ -1,13 +1,14 @@
 # ihrs::core
 
 In-process publish/subscribe middleware: the "brainstem" of InHouseROS.
-Topics, type-erased messages, a thread-safe broker and a fixed-rate executor.
+Topics, type-erased messages, a thread-safe broker, and an executor that
+delivers messages as they arrive and runs control loops at a fixed rate.
 
 ```mermaid
 flowchart LR
     PUB["Publisher\nodom topic"] -->|enqueue| BROKER["Broker\nbounded queue"]
-    BROKER -->|spinOnce| EXEC["Executor\nfixed-rate loop"]
-    EXEC -->|onUpdate dt| NODE["Node\nyour robot logic"]
+    BROKER -->|spinOnce| EXEC["Executor\nwakes on messages"]
+    EXEC -->|onUpdate dt, fixed rate| NODE["Node\nyour robot logic"]
     SUB["Subscriber\nRAII token"] -->|register| BROKER
     BROKER -->|callbacks| SUB
 ```
@@ -21,7 +22,7 @@ flowchart LR
 | `Publisher` | Enqueues messages on a topic; never blocks |
 | `Subscriber` | RAII registration; destructor removes the callback safely |
 | `Node` | `onInit()` / `onUpdate(dt)` contract for executor-driven logic |
-| `Executor` | Dispatches messages and ticks nodes at a fixed rate; prompt `stop()` |
+| `Executor` | Dispatches messages on arrival, runs timers and nodes at a fixed rate; prompt `stop()` |
 
 ## Semantics
 

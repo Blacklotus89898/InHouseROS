@@ -163,27 +163,34 @@ sequenceDiagram
     Note over Q: if full: drop oldest,<br/>droppedCount()++
     B-->>P: return (non-blocking)
 
-    E->>B: spinOnce() [once per cycle]
+    B-->>E: wake up
+    E->>B: spinOnce()
     B->>B: lock, swap(queue_, local)
     B->>S: run callbacks (oldest first)
-    E->>E: Node::onUpdate(dt) for each node
+    E->>E: if a cycle is due: Node::onUpdate(dt) for each node
 ```
 
 ### 3.3 Executor cycle
 
 ```mermaid
 flowchart LR
-    A["cycle start\n(t0 = steady_clock::now)"] --> T["run due timers"]
+    D{"sleep until\nmessage, cycle or stop()"}
+    D -- "cycle due" --> T["run due timers"]
     T --> B["Broker::spinOnce()\ndispatch messages"]
     B --> C["Node::onUpdate(dt)\nfor every node"]
-    C --> D{"wait_until(t0 + period)\nCV-wait, exits early on stop()"}
-    D -- "running" --> A
-    D -- "stop() called" --> E["return"]
+    C --> D
+    D -- "message" --> M["Broker::spinOnce()\ndispatch messages"]
+    M --> D
+    D -- "stop()" --> E["return"]
 ```
 
-`stop()` takes the mutex, flips an atomic flag, and notifies the condition
-variable, so a 1 Hz loop stops at once instead of sleeping a full cycle. It can
-be called from any thread, including from inside a callback.
+Messages are dispatched as they arrive; the rate given to `spin(hz)` applies only to
+timers and `onUpdate()` ([ADR 0011](adr/0011-wake-the-executor-on-publish.md)). One
+wake-up dispatches one batch, so a busy topic cannot hold up the cycle.
+
+`stop()` clears an atomic flag and wakes the loop through the broker's condition
+variable, so a 1 Hz loop stops at once. It can be called from any thread, including
+from inside a callback.
 
 ### 3.4 Typed topic API and bridges
 
@@ -350,7 +357,7 @@ flowchart LR
 | Component | Threads | Synchronization |
 | :--- | :--- | :--- |
 | `core::Broker` | any publisher thread, one spinning thread | one mutex; callbacks never run concurrently |
-| `core::Executor` | caller of `spin()` blocks; `stop()` from anywhere | atomic flag + condition variable |
+| `core::Executor` | caller of `spin()` blocks; `stop()` from anywhere | atomic flag + the broker's condition variable |
 | `ipc::SharedMemory*` | one `run()` thread per process | process-shared `pthread_mutex_t` |
 | `ipc::GenericSHM<T>` | one `run()` thread per instance | process-shared `pthread_mutex_t` |
 | `ipc::ShmRing*<T>` | caller's thread; one per endpoint | lock-free; futex to sleep |

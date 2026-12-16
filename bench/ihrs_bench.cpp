@@ -7,6 +7,7 @@
 // bench/ros2 run the same test on other systems.
 #include "measure.hpp"
 
+#include <ihrs/bridge/shm_ring_bridge.hpp>
 #include <ihrs/core/context.hpp>
 #include <ihrs/core/executor.hpp>
 #include <ihrs/core/typed.hpp>
@@ -38,6 +39,7 @@ using namespace ihrs::bench;
 
 constexpr std::size_t kRingCapacity = 256;
 constexpr int kUdpPort = 19777;
+constexpr double kExecutorHz = 100.0; // a typical control loop; messages do not wait for it
 
 template <std::size_t Size>
 struct Msg {
@@ -170,6 +172,55 @@ struct Udp {
     ihrs::transport::UDPSender sender;
 };
 
+/// The whole path between two nodes: topic, executor, ring, executor, topic.
+template <std::size_t Size>
+struct Topic {
+    using M = Msg<Size>;
+
+    explicit Topic(const std::string& name)
+        : sink(node, "/bench", name, ihrs::core::QoS{}.with_depth(kRingCapacity)),
+          pub(node.create_publisher<M>("/bench")), spinner([this] { exec.spin(kExecutorHz); }) {}
+
+    ~Topic() {
+        exec.stop();
+        spinner.join();
+    }
+
+    std::uint64_t run(int rate, std::chrono::milliseconds duration) {
+        return publish_for<M>(rate, duration, [this](const M& m) { pub->publish(m); });
+    }
+
+    static void subscribe(const std::string& name, int, Recorder& rec, auto ready) {
+        ihrs::core::Context ctx;
+        auto node = ctx.create_node("bench_sub");
+        std::unique_ptr<ihrs::bridge::ShmRingTopicSource<M>> source;
+        while (source == nullptr) {
+            try {
+                source = std::make_unique<ihrs::bridge::ShmRingTopicSource<M>>(node, "/bench", name);
+            } catch (const std::runtime_error&) {
+                std::this_thread::sleep_for(1ms);
+            }
+        }
+        auto sub = node.create_subscriber<M>("/bench",
+                                             [&](const M& m) { rec.add(m.seq, m.sent_ns); });
+        ihrs::core::Executor exec(ctx);
+        std::thread spinner([&] { exec.spin(kExecutorHz); });
+        ready();
+        while (!rec.finished()) {
+            std::this_thread::sleep_for(10ms);
+        }
+        exec.stop();
+        spinner.join();
+    }
+
+    ihrs::core::Context ctx;
+    ihrs::core::NodeHandle node = ctx.create_node("bench_pub");
+    ihrs::bridge::ShmRingTopicSink<M> sink;
+    std::shared_ptr<ihrs::core::Pub<M>> pub;
+    ihrs::core::Executor exec{ctx};
+    std::thread spinner; // last: uses everything above
+};
+
 // --- Runner -------------------------------------------------------------------
 
 template <typename Transport>
@@ -216,7 +267,7 @@ void run_case(const std::string& label, std::size_t size, int rate,
     print_row(label, size, rate, sent, duration, r);
 }
 
-/// In-process: latency is dominated by the executor period (1 ms here).
+/// In-process: from publish() to a callback on the executor thread.
 template <std::size_t Size>
 void run_core(int rate, std::chrono::milliseconds duration) {
     ihrs::core::Context ctx;
@@ -226,7 +277,7 @@ void run_core(int rate, std::chrono::milliseconds duration) {
         "/bench", [&](const Msg<Size>& m) { rec.add(m.seq, m.sent_ns); });
     auto pub = node.create_publisher<Msg<Size>>("/bench");
     ihrs::core::Executor exec(ctx);
-    std::thread spinner([&] { exec.spin(1000.0); });
+    std::thread spinner([&] { exec.spin(kExecutorHz); });
     const auto sent =
         publish_for<Msg<Size>>(rate, duration, [&](const Msg<Size>& m) { pub->publish(m); });
     std::this_thread::sleep_for(50ms);
@@ -238,8 +289,9 @@ void run_core(int rate, std::chrono::milliseconds duration) {
 template <std::size_t Size>
 void run_size(std::chrono::milliseconds duration) {
     for (const int rate : {1000, 10000, 0}) {
-        if (rate > 0) { // both are paced by design: no maximum-rate case
-            run_core<Size>(rate, duration);
+        run_core<Size>(rate, duration);
+        run_case<Topic<Size>>("topic", Size, rate, duration);
+        if (rate > 0) { // paced by design: no maximum-rate case
             run_case<LatestValue<Size>>("shm-latest", Size, rate, duration);
         }
         run_case<Ring<Size, false>>("shm-ring", Size, rate, duration);

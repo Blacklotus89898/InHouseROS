@@ -41,18 +41,35 @@ void Broker::publish(const std::string& topic, MessagePtr msg) {
   if (msg == nullptr) {
     return;
   }
-  std::lock_guard<std::mutex> lock(mutex_);
-  const auto it = subscribers_.find(topic);
-  if (it == subscribers_.end()) {
-    return;
-  }
-  for (const auto& sub : it->second) {
-    queue_.push_back(Task{sub, msg}); // shared entry: no callback copy
-    if (queue_.size() > max_pending_) {
-      queue_.pop_front(); // drop oldest: never block the publisher
-      ++dropped_;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = subscribers_.find(topic);
+    if (it == subscribers_.end()) {
+      return;
+    }
+    for (const auto& sub : it->second) {
+      queue_.push_back(Task{sub, msg}); // shared entry: no callback copy
+      if (queue_.size() > max_pending_) {
+        queue_.pop_front(); // drop oldest: never block the publisher
+        ++dropped_;
+      }
     }
   }
+  work_cv_.notify_all();
+}
+
+void Broker::waitForWork(std::chrono::steady_clock::time_point deadline,
+                         const std::atomic<bool>& running) {
+  std::unique_lock<std::mutex> lock(mutex_);
+  work_cv_.wait_until(lock, deadline, [&] {
+    return !queue_.empty() || !running.load(std::memory_order_relaxed);
+  });
+}
+
+void Broker::wakeWaiters() {
+  // Taking the mutex orders this after a waiter's last look at its flag.
+  { std::lock_guard<std::mutex> lock(mutex_); }
+  work_cv_.notify_all();
 }
 
 void Broker::spinOnce() {

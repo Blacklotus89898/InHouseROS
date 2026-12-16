@@ -2,7 +2,6 @@
 
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <mutex>
@@ -15,13 +14,15 @@
 
 namespace ihrs::core {
 
-/// Drives a fixed-rate control loop over a set of nodes and timers.
+/// Delivers messages as they arrive and drives a fixed-rate control loop over
+/// a set of nodes and timers.
 ///
 /// Each cycle, in order: run due timers, dispatch pending broker messages,
-/// then call Node::onUpdate(dt) on every node. The loop sleeps on a
-/// condition variable, so stop() interrupts it promptly.
+/// then call Node::onUpdate(dt) on every node. Until the next cycle the loop
+/// sleeps, and wakes only to dispatch new messages or to stop.
 ///
-/// The Executor does not own its nodes; they must outlive spin().
+/// The Executor does not own its nodes; they must outlive spin(). It must not
+/// outlive its Context.
 /// spin() runs on the calling thread and is not reentrant.
 ///
 /// Threading model (single-threaded, ROS 1-like): timers and node
@@ -46,12 +47,12 @@ public:
     /// Registers a node and calls its onInit(). Null pointers are ignored.
     void addNode(Node* node);
 
-    /// Runs the loop at `hz` until stop() is called. `hz` must be > 0.
+    /// Runs until stop() is called. `hz` (> 0) is the rate of timers and
+    /// Node::onUpdate(); messages do not wait for it.
     void spin(double hz);
 
     /// Requests the loop to exit; safe to call from any thread and from
-    /// inside node/timer callbacks. Returns once the loop observes the
-    /// request (at most one cycle later).
+    /// inside node/timer callbacks. Does not wait for spin() to return.
     void stop();
 
     /// Registers a periodic callback. A timer fires at most once per
@@ -80,8 +81,6 @@ private:
     std::mutex timers_mutex_; // guards timers_ and next_timer_id_
     std::vector<Timer> timers_;
     TimerId next_timer_id_ = 1;
-    std::mutex mutex_;
-    std::condition_variable cv_;
 };
 
 } // namespace ihrs::core
