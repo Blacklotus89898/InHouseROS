@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include "ihrs/ipc/detail/futex.hpp"
@@ -25,11 +27,12 @@ template <typename T>
 class ShmRingPublisher {
 public:
     /// `capacity` is the number of samples kept: a power of two, at least 2
-    /// (otherwise std::invalid_argument).
-    ShmRingPublisher(std::string name, std::size_t capacity)
+    /// (otherwise std::invalid_argument). `topic` is the name that tools such
+    /// as `ihrs topic list` show; cut after 127 characters.
+    ShmRingPublisher(std::string name, std::size_t capacity, std::string_view topic = {})
         : segment_(std::move(name), checked_size(capacity),
                    detail::ShmSegment::Mode::CreateExclusive),
-          writer_(init(segment_.data(), capacity)) {}
+          writer_(init(segment_.data(), capacity, topic)) {}
 
     ShmRingPublisher(const ShmRingPublisher&) = delete;
     ShmRingPublisher& operator=(const ShmRingPublisher&) = delete;
@@ -50,8 +53,8 @@ private:
         return detail::ring_size<T>(capacity);
     }
 
-    static void* init(void* mem, std::size_t capacity) {
-        detail::init_ring<T>(mem, capacity);
+    static void* init(void* mem, std::size_t capacity, std::string_view topic) {
+        detail::init_ring<T>(mem, capacity, topic);
         return mem;
     }
 
@@ -66,68 +69,15 @@ enum class Recv {
     Disconnected, // timeout, and the publisher is gone
 };
 
-/// Reads samples from a ShmRingPublisher<T>, starting with the first one
-/// published after construction. Maps the segment read-only.
-///
-/// After Disconnected, create a new subscriber to follow a restarted
-/// publisher. Not thread-safe; use one subscriber per thread.
-template <typename T>
-class ShmRingSubscriber {
+namespace detail {
+
+/// What ShmRingSubscriber<T> and RawRingSubscriber share. `Size` is the
+/// element size, see ByteRingReader.
+template <typename Size>
+class RingSubscriberBase {
 public:
-    /// Throws std::runtime_error if the segment does not exist, is not ready
-    /// within `attach_timeout`, or is not a ring of elements of sizeof(T).
-    explicit ShmRingSubscriber(
-        std::string name,
-        std::chrono::milliseconds attach_timeout = detail::kDefaultAttachTimeout)
-        : segment_(std::move(name), sizeof(detail::RingHeader),
-                   detail::ShmSegment::Mode::AttachReadOnly, attach_timeout),
-          reader_(checked(segment_, attach_timeout)) {}
-
-    ShmRingSubscriber(const ShmRingSubscriber&) = delete;
-    ShmRingSubscriber& operator=(const ShmRingSubscriber&) = delete;
-
-    /// Waits up to `timeout` for a sample; zero polls without sleeping.
-    /// `out` holds a sample only after Got or Overwritten.
-    [[nodiscard]] Recv receive(T& out, std::chrono::nanoseconds timeout) {
-        using clock = std::chrono::steady_clock;
-        const auto& wake = wake_word();
-        if (const Recv r = try_receive(out); r != Recv::Empty) {
-            return r;
-        }
-        const auto deadline = clock::now() + timeout;
-        for (;;) {
-            // Load the futex word before checking for data: a publish in
-            // between changes the word, so the wait returns at once.
-            const std::uint32_t seen = wake.load(std::memory_order_acquire);
-            if (const Recv r = try_receive(out); r != Recv::Empty) {
-                return r;
-            }
-            const auto left = deadline - clock::now();
-            if (left <= clock::duration::zero()) {
-                break;
-            }
-            detail::futex_wait(wake, seen, left);
-        }
-        if (publisher_alive()) {
-            return Recv::Empty;
-        }
-        const Recv last = try_receive(out); // published just before it went away?
-        return last != Recv::Empty ? last : Recv::Disconnected;
-    }
-
-    /// Takes a sample if there is one: Got, Overwritten or Empty. Makes no
-    /// system call, so it does not notice a dead publisher.
-    [[nodiscard]] Recv try_receive(T& out) noexcept {
-        switch (reader_.try_read(out)) {
-        case detail::ReadResult::Next:
-            return Recv::Got;
-        case detail::ReadResult::Skipped:
-            return Recv::Overwritten;
-        case detail::ReadResult::None:
-            break;
-        }
-        return Recv::Empty;
-    }
+    RingSubscriberBase(const RingSubscriberBase&) = delete;
+    RingSubscriberBase& operator=(const RingSubscriberBase&) = delete;
 
     [[nodiscard]] bool has_new() const noexcept { return reader_.has_new(); }
     [[nodiscard]] bool publisher_alive() const noexcept { return segment_.creator_alive(); }
@@ -135,35 +85,124 @@ public:
     /// Futex word that changes with every sample, for waiting on several
     /// things at once. Read it before has_new(). Valid as long as *this.
     [[nodiscard]] const std::atomic<std::uint32_t>& wake_word() const noexcept {
-        return static_cast<const detail::RingHeader*>(segment_.data())->wake;
+        return header().wake;
     }
 
     /// Samples lost because this subscriber was too slow.
     [[nodiscard]] std::uint64_t dropped() const noexcept { return reader_.dropped(); }
     [[nodiscard]] const std::string& name() const noexcept { return segment_.name(); }
 
-private:
-    static const void* checked(const detail::ShmSegment& segment,
-                               std::chrono::milliseconds timeout) {
-        const auto* header = static_cast<const detail::RingHeader*>(segment.data());
-        if (!detail::wait_until(
-                [header] { return header->initialized.load(std::memory_order_acquire); },
-                timeout)) {
-            throw std::runtime_error("shared memory segment '" + segment.name() +
-                                     "' is not an initialized ring");
-        }
-        if (header->magic != detail::kRingMagic || header->version != detail::kRingVersion ||
-            header->element_size != sizeof(T) || !detail::valid_ring_capacity(header->capacity) ||
-            (segment.size() - sizeof(detail::RingHeader)) / sizeof(detail::RingSlot<T>) <
-                header->capacity) {
-            throw std::runtime_error("shared memory segment '" + segment.name() +
-                                     "' is not a ring of this element type");
-        }
-        return segment.data();
+protected:
+    /// `size_of(header)` returns the element size to use, or throws.
+    template <typename SizeOf>
+    RingSubscriberBase(std::string name, std::chrono::milliseconds timeout, SizeOf size_of)
+        : segment_(std::move(name), sizeof(RingHeader), ShmSegment::Mode::AttachReadOnly, timeout),
+          reader_(segment_.data(), checked(timeout, size_of)) {}
+    ~RingSubscriberBase() = default;
+
+    [[nodiscard]] const RingHeader& header() const noexcept {
+        return *static_cast<const RingHeader*>(segment_.data());
     }
 
-    detail::ShmSegment segment_;
-    detail::RingReader<T> reader_;
+    [[nodiscard]] Recv receive_bytes(std::byte* out, std::chrono::nanoseconds timeout) {
+        using clock = std::chrono::steady_clock;
+        const auto& wake = wake_word();
+        if (const Recv r = try_receive_bytes(out); r != Recv::Empty) {
+            return r;
+        }
+        const auto deadline = clock::now() + timeout;
+        for (;;) {
+            // Load the futex word before checking for data: a publish in
+            // between changes the word, so the wait returns at once.
+            const std::uint32_t seen = wake.load(std::memory_order_acquire);
+            if (const Recv r = try_receive_bytes(out); r != Recv::Empty) {
+                return r;
+            }
+            const auto left = deadline - clock::now();
+            if (left <= clock::duration::zero()) {
+                break;
+            }
+            futex_wait(wake, seen, left);
+        }
+        if (publisher_alive()) {
+            return Recv::Empty;
+        }
+        const Recv last = try_receive_bytes(out); // published just before it went away?
+        return last != Recv::Empty ? last : Recv::Disconnected;
+    }
+
+    [[nodiscard]] Recv try_receive_bytes(std::byte* out) noexcept {
+        switch (reader_.try_read(out)) {
+        case ReadResult::Next:
+            return Recv::Got;
+        case ReadResult::Skipped:
+            return Recv::Overwritten;
+        case ReadResult::None:
+            break;
+        }
+        return Recv::Empty;
+    }
+
+private:
+    template <typename SizeOf>
+    Size checked(std::chrono::milliseconds timeout, SizeOf size_of) const {
+        const RingHeader& h = header();
+        if (!wait_until([&h] { return h.magic.load(std::memory_order_acquire) != 0; }, timeout) ||
+            h.magic.load(std::memory_order_acquire) != kRingMagic) {
+            throw std::runtime_error("shared memory segment '" + name() + "' is not a ring");
+        }
+        if (h.version != kRingVersion) {
+            throw std::runtime_error("shared memory segment '" + name() + "' is a version " +
+                                     std::to_string(h.version) + " ring; this program reads " +
+                                     std::to_string(kRingVersion));
+        }
+        const Size size = size_of(h);
+        if (h.element_size == 0 || h.element_size != size.bytes() ||
+            !valid_ring_capacity(h.capacity) ||
+            (segment_.size() - sizeof(RingHeader)) / slot_stride(size.bytes()) < h.capacity) {
+            throw std::runtime_error("shared memory segment '" + name() +
+                                     "' is not a ring of this element type");
+        }
+        return size;
+    }
+
+    ShmSegment segment_;
+    ByteRingReader<Size> reader_;
+};
+
+} // namespace detail
+
+/// Reads samples from a ShmRingPublisher<T>, starting with the first one
+/// published after construction. Maps the segment read-only.
+///
+/// After Disconnected, create a new subscriber to follow a restarted
+/// publisher. Not thread-safe; use one subscriber per thread.
+template <typename T>
+class ShmRingSubscriber : public detail::RingSubscriberBase<detail::FixedSize<sizeof(T)>> {
+    static_assert(std::is_trivially_copyable_v<T>,
+                  "ihrs::ipc: ring payloads must be trivially copyable");
+    using Size = detail::FixedSize<sizeof(T)>;
+
+public:
+    /// Throws std::runtime_error if the segment does not exist, is not ready
+    /// within `attach_timeout`, or is not a ring of elements of sizeof(T).
+    explicit ShmRingSubscriber(
+        std::string name,
+        std::chrono::milliseconds attach_timeout = detail::kDefaultAttachTimeout)
+        : detail::RingSubscriberBase<Size>(std::move(name), attach_timeout,
+                                           [](const detail::RingHeader&) { return Size{}; }) {}
+
+    /// Waits up to `timeout` for a sample; zero polls without sleeping.
+    /// `out` holds a sample only after Got or Overwritten.
+    [[nodiscard]] Recv receive(T& out, std::chrono::nanoseconds timeout) {
+        return this->receive_bytes(reinterpret_cast<std::byte*>(&out), timeout);
+    }
+
+    /// Takes a sample if there is one: Got, Overwritten or Empty. Makes no
+    /// system call, so it does not notice a dead publisher.
+    [[nodiscard]] Recv try_receive(T& out) noexcept {
+        return this->try_receive_bytes(reinterpret_cast<std::byte*>(&out));
+    }
 };
 
 } // namespace ihrs::ipc

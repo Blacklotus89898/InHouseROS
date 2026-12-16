@@ -7,6 +7,28 @@ Each executable is named after its source file and built to `build/<preset>/bin`
 | Program | What it does |
 | :--- | :--- |
 | `bridge` | Forwards topics between shared memory and UDP, set up from the command line (`bridge --help`) |
+| `ihrs` | Looks at the topics of other processes, see below |
+
+### `ihrs topic`
+
+Works on any topic published through a shared-memory ring (`ShmRingTopicSink`,
+`ShmRingPublisher` or `bridge --shm-ring-out`) by the same user on the same machine.
+
+```console
+$ ihrs topic list
+TOPIC  TYPE  BYTES  DEPTH  SENT  PUBLISHER  SEGMENT
+/imu   Imu   32     2      194   alive      /imu_ring
+
+$ ihrs topic hz /imu --for 1
+194.0 Hz
+
+$ ihrs topic echo /imu --count 2 --as f64x3,i32
+0.1 0 9.81 388
+0.1 0 9.81 389
+```
+
+The tool does not know the publisher's types. `--as` describes the fields in order;
+without it, `echo` prints hex.
 
 ## Demos
 

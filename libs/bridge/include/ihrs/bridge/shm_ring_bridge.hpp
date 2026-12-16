@@ -30,8 +30,9 @@ public:
                      const core::QoS& qos = {})
         : sub_(node.create_direct_subscriber<T>(
               topic,
-              [out = std::make_shared<Output>(
-                   segment, std::bit_ceil(std::max<std::size_t>(qos.depth, 2)))](const T& v) {
+              [out = std::make_shared<Output>(segment,
+                                              std::bit_ceil(std::max<std::size_t>(qos.depth, 2)),
+                                              topic)](const T& v) {
                   std::lock_guard<std::mutex> lock(out->mutex);
                   out->ring.publish(v);
               },
@@ -44,7 +45,8 @@ private:
     /// Owned by the callback, so a publish() that is still running on another
     /// thread when the sink is destroyed can finish.
     struct Output {
-        Output(const std::string& segment, std::size_t capacity) : ring(segment, capacity) {}
+        Output(const std::string& segment, std::size_t capacity, const std::string& topic)
+            : ring(segment, capacity, topic) {}
         std::mutex mutex; // any thread may publish; a ring has one writer
         ipc::ShmRingPublisher<T> ring;
     };

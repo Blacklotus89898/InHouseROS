@@ -317,6 +317,11 @@ subscriber that falls behind gets the newest sample and a count of what it lost.
 publisher's `flock()` on the segment shows whether it is alive. Details:
 [design](design/shm-ring-buffer.md), [ADR 0010](adr/0010-shm-ring-buffer.md).
 
+The header also holds the topic name and the type name. `list_rings()` reads them from
+every ring in `/dev/shm`, and `RawRingSubscriber` reads samples as bytes without knowing
+the type. The [`ihrs topic`](../apps/README.md#ihrs-topic) command is built on these two
+([ADR 0013](adr/0013-find-topics-through-ring-headers.md)).
+
 ## 5. Transport layer
 
 All outbound transports implement one interface; inbound receivers expose a

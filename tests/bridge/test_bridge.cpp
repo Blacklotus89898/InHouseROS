@@ -6,6 +6,7 @@
 #include <ihrs/core/executor.hpp>
 #include <ihrs/ipc/generic_shm_publisher.hpp>
 #include <ihrs/ipc/generic_shm_subscriber.hpp>
+#include <ihrs/ipc/ring_info.hpp>
 
 #include <gtest/gtest.h>
 
@@ -377,4 +378,14 @@ TEST(ShmRingBridgeTest, SourceCountsSamplesLostWhileTheExecutorWasBusy) {
     ctx.broker().spinOnce();
     EXPECT_EQ(last, 10);
     EXPECT_EQ(source.dropped(), 9u);
+}
+
+TEST(ShmRingBridgeTest, SinkNamesItsTopicInTheRing) {
+    core::Context ctx;
+    auto node = ctx.create_node("n");
+    bridge::ShmRingTopicSink<Sample> sink(node, "/named", "/ihrs_test_ring_named");
+    const auto info = ipc::inspect_ring("/ihrs_test_ring_named");
+    ASSERT_TRUE(info.has_value());
+    EXPECT_EQ(info->topic, "/named");
+    EXPECT_EQ(info->type, "Sample");
 }

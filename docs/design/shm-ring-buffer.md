@@ -21,10 +21,11 @@ cross-compiler format, and platforms other than Linux.
 
 ```
 RingHeader
-  magic, version, element_size, capacity   checked on attach; mismatch throws
-  atomic<bool>     initialized
+  atomic<uint64_t> magic                   written last: the ring is ready
+  version, element_size, capacity          checked on attach; mismatch throws
   atomic<uint64_t> published               samples published so far
   atomic<uint32_t> wake                    low 32 bits of published; futex word
+  char topic[128], type[128]               for people and tools, never compared
 
 RingSlot[capacity], each aligned to a cache line
   atomic<uint64_t> seq
