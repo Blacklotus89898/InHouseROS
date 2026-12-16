@@ -209,21 +209,20 @@ flowchart LR
     subgraph PROC["one process"]
         PUB["Pub&lt;Imu&gt;
 /imu"] --> BROKER["Broker"]
-        BROKER --> SUB1["Sub&lt;Imu&gt;"]
-        SUB1 --> SHMSINK["ShmTopicSink
-latest-value"]
-        SUB1 --> UDPSINK["UdpTopicSink
+        PUB --> SHMSINK["ShmRingTopicSink
+every sample"]
+        BROKER --> UDPSINK["UdpTopicSink
 one datagram per message"]
         BROKER --> SUBOUT["Sub&lt;Imu&gt; (/in)"]
     end
-    SHMSINK --> SHM["/dev/shm segment"]
-    SHM --> SHMSRC["ShmTopicSource"] --> BROKER
+    SHMSINK --> SHM["ring in /dev/shm"]
+    SHM --> SHMSRC["ShmRingTopicSource"] --> BROKER
     UDPSINK -->|UDP| NET["network"]
     NET --> UDPSRC["UdpTopicSource"] --> BROKER
 ```
 
 The `bridge` app maps topics to endpoints from the command line over a
-per-binary type registry (`--shm-out topic:segment:Type`,
+per-binary type registry (`--shm-ring-out topic:segment:Type`,
 `--udp-in topic:port:Type`, ...).
 
 The ring endpoints take a shorter path, so that a message between two processes wakes
@@ -250,76 +249,36 @@ executor.
 
 ## 4. IPC: shared-memory pub/sub
 
-### 4.1 Segment layout
-
-The first publisher for a name creates the segment (`shm_open` + `ftruncate`)
-and initializes a `PTHREAD_PROCESS_SHARED` mutex; it unlinks the segment on
-destruction. Subscribers attach read-write and wait, up to a timeout, for the
-segment to be sized and the `initialized` flag to be set
-([ADR 0003](adr/0003-shm-segment-attach-protocol.md)).
+`ShmRingPublisher<T>` creates a segment in `/dev/shm` that holds a ring of slots, and
+removes it on destruction. Any number of `ShmRingSubscriber<T>` map it read-only.
 
 ```mermaid
 flowchart LR
-    subgraph SHM["POSIX shared memory segment (/dev/shm/&lt;name&gt;)"]
-        MUTEX["pthread_mutex_t\nprocess-shared"]
-        INIT["atomic&lt;bool&gt;\ninitialized"]
-        MSG["latest payload"]
+    subgraph SHM["/dev/shm/&lt;name&gt;"]
+        HEAD["header<br/>sizes, topic and type name,<br/>sample count, futex word"]
+        SLOTS["slots<br/>sequence number + sample"]
     end
-
-    subgraph PUB["Publisher process"]
-        PRUN["run():\nlock → write → unlock → sleep(1/rate)"]
-    end
-
-    subgraph SUB["Subscriber process"]
-        SRUN["run():\nlock → read → unlock → callback → sleep(1/rate)"]
-    end
-
-    PRUN -- "guard" --> MUTEX
-    SRUN -- "guard" --> MUTEX
-    INIT -- "gate before first read" --> SRUN
-    MSG --> SRUN
+    PUB["publisher process<br/>one ShmRingPublisher"] -->|never waits| SHM
+    SHM -->|read-only| SUB1["subscriber process"]
+    SHM -->|read-only| SUB2["subscriber process"]
 ```
 
-### 4.2 Typed API (`GenericSHMPublisher<T>` / `GenericSHMSubscriber<T>`)
+- **No locks.** A slot's sequence number is odd while the publisher writes to it, so a
+  subscriber can reject a half-written sample.
+- **Each subscriber has its own position**, starting with the first sample published after
+  it attached. One that falls behind gets the newest sample and a count of what it lost.
+- **Waiting is on a futex**, not by polling.
+- **A dead publisher is noticed.** It holds a `flock()` on the segment, which the kernel
+  drops when the process dies. A new publisher then replaces the segment.
+- **Attaching waits**, up to a timeout, until the segment is sized and its header complete.
+  Segments that other users own or can open are refused
+  ([ADR 0003](adr/0003-shm-segment-attach-protocol.md)).
 
-```mermaid
-sequenceDiagram
-    participant P as GenericSHMPublisher<T>
-    participant S as GenericSHMSubscriber<T>
-    Note over P,S: same segment, created by P
-    P->>P: shm_open(O_CREAT|O_EXCL), ftruncate,<br/>init process-shared mutex
-    P->>P: initialized = true
-    S->>S: shm_open(O_RDWR), mmap
-    S->>S: wait until initialized (bounded)
-    loop at rate Hz until stop()
-        P->>P: lock, memcpy payload, unlock
-        S->>S: lock, memcpy payload, unlock, callback(msg)
-    end
-    P->>P: destructor: munmap + shm_unlink
-    S->>S: destructor: munmap only
-```
+Details: [design](design/shm-ring-buffer.md), [ADR 0010](adr/0010-shm-ring-buffer.md).
 
-Robustness: all segments use `PTHREAD_MUTEX_ROBUST`. If an owner dies
-while holding the lock, the next locker gets `EOWNERDEAD`, marks the mutex
-consistent, and recovers: publishers overwrite the payload (torn data is
-replaced); subscribers skip the possibly-torn sample and wait for a fresh
-publish.
-
-Current limits: the segment stores only the latest message, nobody notices when a
-publisher is gone, and `run()` polls at a fixed rate.
-
-### 4.3 Ring buffer (`ShmRingPublisher<T>` / `ShmRingSubscriber<T>`)
-
-The ring removes those limits. One publisher writes numbered samples into a ring of
-slots without locks; any number of subscribers read it through read-only mappings,
-each at its own position, and sleep on a futex when there is nothing new. A
-subscriber that falls behind gets the newest sample and a count of what it lost. The
-publisher's `flock()` on the segment shows whether it is alive. Details:
-[design](design/shm-ring-buffer.md), [ADR 0010](adr/0010-shm-ring-buffer.md).
-
-The header also holds the topic name and the type name. `list_rings()` reads them from
-every ring in `/dev/shm`, and `RawRingSubscriber` reads samples as bytes without knowing
-the type. The [`ihrs topic`](../apps/README.md#ihrs-topic) command is built on these two
+`list_rings()` reads the topic and type names from every ring in `/dev/shm`, and
+`RawRingSubscriber` reads samples as bytes without knowing the type. The
+[`ihrs topic`](../apps/README.md#ihrs-topic) command is built on these two
 ([ADR 0013](adr/0013-find-topics-through-ring-headers.md)).
 
 ## 5. Transport layer
@@ -385,8 +344,6 @@ flowchart LR
 | :--- | :--- | :--- |
 | `core::Broker` | any publisher thread, one spinning thread | one mutex; callbacks never run concurrently |
 | `core::Executor` | caller of `spin()` blocks; `stop()` from anywhere | atomic flag + the broker's futex word |
-| `ipc::SharedMemory*` | one `run()` thread per process | process-shared `pthread_mutex_t` |
-| `ipc::GenericSHM<T>` | one `run()` thread per instance | process-shared `pthread_mutex_t` |
 | `ipc::ShmRing*<T>` | caller's thread; one per endpoint | lock-free; futex to sleep |
 | `transport::TCP/UDPReceiver` | dedicated `run()` thread | atomic flag; `shutdown()` unblocks syscalls |
 

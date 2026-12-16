@@ -38,7 +38,7 @@ public:
     void add(std::uint64_t seq, std::uint64_t sent_ns) {
         const std::uint64_t now = now_ns();
         if (seq <= last_) {
-            return; // duplicate (latest-value transport) or idle filler
+            return; // duplicate or filler
         }
         last_ = seq;
         ++received_;

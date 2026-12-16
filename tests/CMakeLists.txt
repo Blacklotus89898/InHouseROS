@@ -24,7 +24,7 @@ gtest_discover_tests(ihrs_transport_tests TIMEOUT 60)
 
 # Shared-memory IPC tests
 add_executable(ihrs_ipc_tests
-    ipc/test_shm.cpp
+    ipc/test_shm_segment.cpp
     ipc/test_shm_ring.cpp
     ipc/test_ring_info.cpp
 )

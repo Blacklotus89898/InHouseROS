@@ -1,48 +1,43 @@
+// Sends the readings of struct_publisher over a WebRTC data channel.
+// Start struct_publisher first. Ends when it stops.
+#include "../demo_common.hpp"
+
+#include <ihrs/ipc/shm_ring.hpp>
 #include <ihrs/transport/webrtc_callee.hpp>
-#include <ihrs/ipc/generic_shm_subscriber.hpp>
+
+#include <chrono>
+#include <exception>
 #include <iostream>
 #include <sstream>
+#include <string>
 #include <thread>
-#include <atomic>
 
-using namespace ihrs::ipc;
 using namespace ihrs::transport;
 
-struct MyMsg {
-    int id;
-    float value;
-};
-
-// Serialize MyMsg to a string (e.g., "id:1,value:0.5")
-std::string serializeMsg(const MyMsg& msg) {
+// Serialize Reading to a string (e.g., "id:1,value:0.5")
+std::string serializeMsg(const Reading& msg) {
     std::ostringstream oss;
     oss << "id:" << msg.id << ",value:" << msg.value;
     return oss.str();
 }
 
 int main() {
+    using ihrs::ipc::Recv;
     try {
+        ihrs::ipc::ShmRingSubscriber<Reading> sub(kReadingSegment);
         WebRTCCallee callee(9000);
-        std::thread rtcThread([&callee]() {
-            callee.run();
-        });
+        std::thread rtcThread([&callee] { callee.run(); });
 
-        std::atomic<bool> running = true;
-
-        GenericSHMSubscriber<MyMsg> sub("/my_generic_shm", sizeof(MyMsg) + 128,
-            [&callee](const MyMsg& msg) {
-                std::cout << "[Subscriber] Got id=" << msg.id << ", value=" << msg.value << "\n";
-                std::string serialized = serializeMsg(msg);
-                callee.sendData(serialized);  // Send via data channel
-            });
-
-        sub.run(); // blocking
-
-        if (rtcThread.joinable()) rtcThread.join();
+        Reading msg;
+        for (Recv r = Recv::Empty; r != Recv::Disconnected;) {
+            r = sub.receive(msg, std::chrono::seconds(1));
+            if (r == Recv::Got || r == Recv::Overwritten) {
+                callee.sendData(serializeMsg(msg));
+            }
+        }
+        rtcThread.join();
     } catch (const std::exception& e) {
-        std::cerr << "[Callee] Exception: " << e.what() << std::endl;
+        std::cerr << e.what() << std::endl;
         return 1;
     }
-
-    return 0;
 }

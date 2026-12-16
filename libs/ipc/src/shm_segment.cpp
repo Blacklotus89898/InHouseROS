@@ -32,35 +32,23 @@ bool wait_until(const std::function<bool()>& ready, std::chrono::milliseconds ti
 }
 
 ShmSegment::ShmSegment(std::string name, std::size_t size, Mode mode,
-                       std::chrono::milliseconds timeout, std::size_t min_attach_size)
+                       std::chrono::milliseconds timeout)
     : name_(std::move(name)), size_(size) {
     if (size_ == 0) {
         throw std::invalid_argument("shared memory segment size must be > 0");
     }
 
-    if (mode == Mode::CreateOrAttach) {
-        // Owner-only: other local users must not read samples or corrupt
-        // the process-shared mutex.
-        fd_ = ::shm_open(name_.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
-        if (fd_ >= 0) {
-            is_creator_ = true;
-            ::flock(fd_, LOCK_EX | LOCK_NB); // marks the creator as alive
-            resize_new();
-        } else if (errno != EEXIST) {
-            throw sys_error("shm_open (create) failed for", name_);
-        }
-    } else if (mode == Mode::CreateExclusive) {
+    if (mode == Mode::CreateExclusive) {
         create_exclusive();
-    }
-    if (fd_ < 0) {
-        fd_ = ::shm_open(name_.c_str(), mode == Mode::AttachReadOnly ? O_RDONLY : O_RDWR, 0);
+    } else {
+        fd_ = ::shm_open(name_.c_str(), O_RDONLY, 0);
         if (fd_ < 0) {
             throw sys_error("shm_open failed for", name_);
         }
         check_private();
         // The creator may not have called ftruncate() yet: wait for it,
         // then map whatever size it chose.
-        const std::size_t needed = min_attach_size != 0 ? min_attach_size : size_;
+        const std::size_t needed = size_;
         const bool sized = wait_until(
             [this, needed] {
                 struct stat st {};
@@ -97,6 +85,7 @@ void ShmSegment::create_exclusive() {
     // segment, or a subscriber briefly holding the lock in creator_alive().
     wait_until(
         [&] {
+            // Owner-only: other local users must not read or change samples.
             fd_ = ::shm_open(name_.c_str(), O_CREAT | O_RDWR, 0600);
             if (fd_ < 0) {
                 throw sys_error("shm_open (create) failed for", name_);

@@ -1,5 +1,5 @@
 // Sends every message of the shared-memory ring /my_shm over TCP.
-#include "../text_demo.hpp"
+#include "../demo_common.hpp"
 
 #include <ihrs/ipc/shm_ring.hpp>
 #include <ihrs/transport/tcp_sender.hpp>

@@ -53,5 +53,5 @@ cmake --preset debug -DIHRS_WITH_WEBRTC=ON && cmake --build --preset debug -j
 ```
 
 The peers exchange connection details over TCP port 9000 and use a public STUN
-server. `webrtc_pub` and `webrtc_sub` connect a data channel to a shared-memory
-segment.
+server. `webrtc_pub` writes what it receives to a shared-memory ring, where
+`struct_subscriber` can read it; `webrtc_sub` sends what `struct_publisher` writes.

@@ -11,8 +11,6 @@
 #include <ihrs/core/context.hpp>
 #include <ihrs/core/executor.hpp>
 #include <ihrs/core/typed.hpp>
-#include <ihrs/ipc/generic_shm_publisher.hpp>
-#include <ihrs/ipc/generic_shm_subscriber.hpp>
 #include <ihrs/ipc/shm_ring.hpp>
 #include <ihrs/transport/udp_receiver.hpp>
 #include <ihrs/transport/udp_sender.hpp>
@@ -52,58 +50,6 @@ struct Msg {
 //
 // Each has a publisher, constructed in the parent, and a static subscribe()
 // that runs in the child: attach, call ready(), record until finished.
-
-template <std::size_t Size>
-struct LatestValue { // GenericSHM: both sides poll at `rate`
-    using M = Msg<Size>;
-    static constexpr std::size_t kSegment = sizeof(ihrs::ipc::detail::GenericLayout<M>);
-
-    explicit LatestValue(const std::string& name) : name_(name) {}
-
-    std::uint64_t run(int rate, std::chrono::milliseconds duration) {
-        M msg;
-        std::uint64_t seq = 0;
-        const auto end = clock_type::now() + duration;
-        ihrs::ipc::GenericSHMPublisher<M>* self = nullptr;
-        ihrs::ipc::GenericSHMPublisher<M> pub(
-            name_ + "_data", kSegment,
-            [&](int) {
-                if (clock_type::now() >= end) {
-                    self->stop();
-                    return msg; // repeat the last sample
-                }
-                msg.seq = ++seq;
-                msg.sent_ns = now_ns();
-                return msg;
-            },
-            rate);
-        self = &pub;
-        pub.run();
-        return seq;
-    }
-
-    static void subscribe(const std::string& name, int rate, Recorder& rec, auto ready) {
-        ready(); // run() creates the segment after this; attach below retries
-        std::unique_ptr<ihrs::ipc::GenericSHMSubscriber<M>> sub;
-        while (sub == nullptr) {
-            try {
-                sub = std::make_unique<ihrs::ipc::GenericSHMSubscriber<M>>(
-                    name + "_data", kSegment,
-                    [&](const M& m) { rec.add(m.seq, m.sent_ns); }, rate);
-            } catch (const std::runtime_error&) {
-                std::this_thread::sleep_for(1ms);
-            }
-        }
-        std::thread worker([&] { sub->run(); });
-        while (!rec.finished()) {
-            std::this_thread::sleep_for(10ms);
-        }
-        sub->stop();
-        worker.join();
-    }
-
-    std::string name_;
-};
 
 template <std::size_t Size, bool Spin>
 struct Ring {
@@ -291,9 +237,6 @@ void run_size(std::chrono::milliseconds duration) {
     for (const int rate : {1000, 10000, 0}) {
         run_core<Size>(rate, duration);
         run_case<Topic<Size>>("topic", Size, rate, duration);
-        if (rate > 0) { // paced by design: no maximum-rate case
-            run_case<LatestValue<Size>>("shm-latest", Size, rate, duration);
-        }
         run_case<Ring<Size, false>>("shm-ring", Size, rate, duration);
         run_case<Ring<Size, true>>("shm-ring-spin", Size, rate, duration);
         run_case<Udp<Size>>("udp", Size, rate, duration);

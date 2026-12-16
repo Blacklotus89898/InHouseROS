@@ -1,6 +1,5 @@
 #pragma once
 
-#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <functional>
@@ -11,17 +10,12 @@ namespace ihrs::ipc::detail {
 /// Default time an endpoint waits for a peer to size/initialize a segment.
 inline constexpr std::chrono::milliseconds kDefaultAttachTimeout{2000};
 
-// Flags living in shared memory must not need a lock (or per-process state).
-static_assert(std::atomic<bool>::is_always_lock_free,
-              "ihrs::ipc requires lock-free std::atomic<bool> for shared memory flags");
-
 /// RAII owner of one mapped POSIX shared-memory segment.
 ///
-/// - CreateOrAttach: the first caller creates and sizes the segment and
-///   becomes its owner (unlinks it on destruction); later callers attach.
-/// - CreateExclusive: always creates. Throws if a live process already owns
-///   the name; replaces a segment whose creator died without cleaning up.
-/// - Attach / AttachReadOnly: the segment must already exist.
+/// - CreateExclusive: creates the segment and unlinks it on destruction. Throws
+///   if a live process already owns the name; replaces a segment whose creator
+///   died without cleaning up.
+/// - AttachReadOnly: the segment must already exist.
 ///
 /// A creator holds a flock() on the segment for its lifetime. The kernel drops
 /// it when the process dies, which is how creator_alive() and CreateExclusive
@@ -29,21 +23,20 @@ static_assert(std::atomic<bool>::is_always_lock_free,
 /// creator counts as alive until such children exit or exec too.
 ///
 /// `size` is the size a creator gives the segment. Attaching waits (up to
-/// `timeout`) until the segment is at least `min_attach_size` bytes (default:
-/// `size`), so a reader never maps a file the creator has not sized yet
-/// (touching it would raise SIGBUS), then maps the creator's actual size.
+/// `timeout`) until the segment is at least `size` bytes, so a reader never maps
+/// a file the creator has not sized yet (touching it would raise SIGBUS), then
+/// maps the creator's actual size.
 /// Throws std::invalid_argument for a zero size and std::runtime_error on any
 /// system-call failure or timeout.
 ///
 /// Security: segments are created owner-only (0600), and attaching to a
-/// segment owned by another user is refused (it could hold a hostile mutex).
+/// segment owned by another user is refused (its contents cannot be trusted).
 class ShmSegment {
 public:
-    enum class Mode { CreateOrAttach, CreateExclusive, Attach, AttachReadOnly };
+    enum class Mode { CreateExclusive, AttachReadOnly };
 
     ShmSegment(std::string name, std::size_t size, Mode mode,
-               std::chrono::milliseconds timeout = kDefaultAttachTimeout,
-               std::size_t min_attach_size = 0);
+               std::chrono::milliseconds timeout = kDefaultAttachTimeout);
     ~ShmSegment();
 
     ShmSegment(const ShmSegment&) = delete;

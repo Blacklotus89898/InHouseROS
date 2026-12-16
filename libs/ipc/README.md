@@ -3,14 +3,8 @@
 Cross-process pub/sub over POSIX shared memory — the ultra-low-latency path
 for high-rate data (IMU, encoders) between processes on the same machine.
 
-| API | Use when |
-| :--- | :--- |
-| `ShmRingPublisher<T>` / `ShmRingSubscriber<T>` | Every sample matters, or latency does |
-| `GenericSHMPublisher<T>` / `GenericSHMSubscriber<T>` | Only the latest value matters and polling is fine |
-
-`T` is any trivially copyable type. For text, use a struct with a `char` array.
-
-## Ring buffer
+One publisher writes samples into a ring; any number of subscribers read them. `T` is any
+trivially copyable type. For text, use a struct with a `char` array.
 
 ```cpp
 #include <ihrs/ipc/shm_ring.hpp>
@@ -36,66 +30,30 @@ Pass the topic name as a third argument to have it shown by
 own tool, see `ihrs/ipc/ring_info.hpp`.
 
 How it works: [design](../../docs/design/shm-ring-buffer.md). How fast it is:
-[benchmarks](../../docs/benchmarks.md). The rest of this page is about the
-latest-value API.
+[benchmarks](../../docs/benchmarks.md).
 
-## Ownership & lifecycle
+If only the newest sample matters, call `try_receive()` until it returns `Empty` and keep
+the last one.
 
-- The **first publisher** for a name creates the segment and its
-  `PTHREAD_PROCESS_SHARED` mutex, and `shm_unlink`s it on destruction.
-- Subscribers and later publishers attach; they only `munmap`.
-- Attaching waits (default 2 s, configurable on the generic endpoints) until
-  the creator has sized the segment and set its `initialized` flag, then
-  throws `std::runtime_error` — no SIGBUS on a half-created segment, no
-  endless spin on a dead creator.
-- Generic endpoints reject a `shm_size` smaller than the segment layout
-  (`std::invalid_argument`); pass `sizeof(ihrs::ipc::detail::GenericLayout<T>)`
-  or more. Only the creator's size matters: attachers need the layout to fit
-  and map whatever size the creator chose.
-- Segments are owner-only (`0600`); attaching to a segment owned by another
-  user is refused.
-- Endpoints own their segment name (`std::string`) and are not copyable.
-- `run()` blocks until `stop()`, which is async-signal-safe: call it from your
-  own `SIGINT` handler.
-- Constructors throw instead of calling `exit()` (library code must not
-  terminate the host process).
-- The shared mutex is robust: if a process dies holding it, the next locker
-  recovers it (`EOWNERDEAD`) and subscribers skip the possibly torn sample.
+## Ownership and lifecycle
 
-## Example (typed)
+- The publisher creates the segment and removes it on destruction. There is one publisher
+  per segment: a second one throws, unless the first is dead.
+- If a program is killed, its segment stays in `/dev/shm` until the publisher starts again.
+  Handle `SIGINT` yourself if you want it removed on Ctrl+C.
+- A subscriber throws `std::runtime_error` if the segment does not exist, is not ready
+  within a timeout (2 s by default), or holds elements of another size.
+- Segments are private to your user (`0600`). Segments that others own or can open are
+  refused.
+- Endpoints cannot be copied and are not thread-safe; use one per thread.
 
-```cpp
-#include <ihrs/ipc/generic_shm_publisher.hpp>
-#include <ihrs/ipc/generic_shm_subscriber.hpp>
+## Limits
 
-struct ImuSample { double ax, ay, az; };
-
-int main() {
-    ihrs::ipc::GenericSHMPublisher<ImuSample> pub(
-        "/imu", sizeof(ImuSample) + 128, [](int i) {
-            return ImuSample{i * 0.1, 0.0, 9.81};
-        }, 200);
-
-    ihrs::ipc::GenericSHMSubscriber<ImuSample> sub(
-        "/imu", sizeof(ImuSample) + 128, [](const ImuSample& s) {
-            // consume at 200 Hz
-        }, 200);
-
-    std::thread t([&] { sub.run(); });
-    pub.run();   // blocks until pub.stop() (e.g. from your SIGINT handler)
-    sub.stop();
-    t.join();
-}
-```
-
-## Known limitations of the latest-value API
-
-- Latest-value semantics only: no queueing, no per-subscriber cursors.
-- Polling at a fixed rate: duplicates and skipped samples are possible
-  (the [ring buffer](../../docs/design/shm-ring-buffer.md) fixes both).
-- No type or version check across processes: both sides must agree on `T`.
+- A subscriber gets samples published after it attached, not the last one before that.
+- Only the size of `T` is checked, not its name or fields: both sides must be built with
+  the same struct.
 
 ## Tests
 
-`tests/ipc/` — round trips on live segments, prompt stop, crash recovery, and a
-ring stress test that looks for torn samples. Run with `ctest --preset debug`.
+`tests/ipc/` — round trips, attaching to damaged segments, killed publishers, and a
+stress test that looks for torn samples. Run with `ctest --preset debug`.

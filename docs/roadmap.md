@@ -20,8 +20,9 @@ The only list of planned work. Decisions are in [`adr/`](adr/README.md).
 ## Next, in order
 
 1. [ ] **API cleanup.** The string shared-memory classes and the untyped
-   `Publisher`/`Subscriber` are gone ([ADR 0014](adr/0014-typed-api-only.md)). Left: decide
-   whether the ring replaces `GenericSHM*`, and use one naming style.
+   `Publisher`/`Subscriber` are gone ([ADR 0014](adr/0014-typed-api-only.md)), and the ring is
+   the only shared-memory transport ([ADR 0015](adr/0015-one-shared-memory-transport.md)).
+   Left: use one naming style.
 2. [ ] **v1.0** once the public API is stable.
 
 ## Known gaps
@@ -29,8 +30,9 @@ The only list of planned work. Decisions are in [`adr/`](adr/README.md).
 - `QoS::depth` sets the size of shared-memory rings only; in-process topics and the
   other bridges ignore it.
 - The ring buffer has only been tested on x86-64.
-- UDP packets and latest-value segments carry no type or version tag. Rings check the
-  element size only; their type name is for display.
+- A subscriber that starts late does not get the last sample of a ring, only later ones.
+- UDP packets carry no type or version tag. Rings check the element size only; their
+  type name is for display.
 - `ihrs topic` sees shared-memory rings only, not topics that stay inside one process.
 - `ihrs::algo` has tests for math and PID only, and uses relaxed warnings.
 - CI does not build the ZeroMQ, MQTT or WebRTC code.
