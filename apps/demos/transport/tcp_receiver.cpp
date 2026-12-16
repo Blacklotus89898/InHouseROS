@@ -1,6 +1,6 @@
 // Publishes messages received over TCP to the shared-memory ring /my_shm2.
 // Serves one sender, then exits.
-#include "../text_demo.hpp"
+#include "../demo_common.hpp"
 
 #include <ihrs/ipc/shm_ring.hpp>
 #include <ihrs/transport/tcp_receiver.hpp>

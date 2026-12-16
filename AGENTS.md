@@ -50,7 +50,7 @@ Each library has `include/ihrs/<lib>/…` (public headers) and `src/`.
 
 - **C++20, no new mandatory dependencies.** Optional deps must be detected in CMake and
   compiled out cleanly (the `minimal` preset must keep building).
-- **Shared memory must stay crash-safe:** robust mutexes with `EOWNERDEAD` recovery; never hold
+- **Shared memory must stay crash-safe:** no locks shared between processes; never hold
   a lock across a callback; unlink/cleanup paths tested.
 - **Threads stop promptly:** executors/receivers must be stoppable (no unbounded blocking calls);
   RAII for subscriptions, sockets and SHM segments.

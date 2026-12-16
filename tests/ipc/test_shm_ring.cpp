@@ -1,5 +1,4 @@
 #include <ihrs/ipc/detail/seqlock_ring.hpp>
-#include <ihrs/ipc/generic_shm_publisher.hpp>
 #include <ihrs/ipc/shm_ring.hpp>
 
 #include <gtest/gtest.h>
@@ -9,6 +8,7 @@
 #include <chrono>
 #include <csignal>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <new>
 #include <string>
@@ -235,7 +235,8 @@ TEST(ShmRingTest, RejectsDifferentElementSize) {
 
 TEST(ShmRingTest, RejectsSegmentThatIsNotARing) {
     const auto name = unique_name("foreign");
-    GenericSHMPublisher<Block> v1(name, sizeof(Block) + 256, [](int) { return Block{}; });
+    detail::ShmSegment other(name, 4096, detail::ShmSegment::Mode::CreateExclusive);
+    std::memset(other.data(), 'x', other.size());
     EXPECT_THROW(ShmRingSubscriber<Block>(name, 50ms), std::runtime_error);
 }
 
@@ -248,9 +249,9 @@ TEST(ShmRingTest, SecondPublisherIsRefusedAndFirstKeepsWorking) {
     EXPECT_EQ(sub.receive(out, 0ms), Recv::Got);
 }
 
-TEST(ShmRingTest, PublisherDoesNotReplaceALiveLatestValueSegment) {
-    const auto name = unique_name("v1live");
-    GenericSHMPublisher<int> v1(name, 256, [](int) { return 1; });
+TEST(ShmRingTest, PublisherDoesNotReplaceALiveForeignSegment) {
+    const auto name = unique_name("live");
+    detail::ShmSegment other(name, 4096, detail::ShmSegment::Mode::CreateExclusive);
     EXPECT_THROW(ShmRingPublisher<int>(name, 4), std::runtime_error);
 }
 

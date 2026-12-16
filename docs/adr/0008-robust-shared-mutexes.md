@@ -1,6 +1,6 @@
 # 0008. Guard shared memory with robust process-shared mutexes
 
-- Status: Accepted
+- Status: Superseded by [0015](0015-one-shared-memory-transport.md)
 - Date: 2026-09-14 (recorded 2026-12-16)
 
 ## Context

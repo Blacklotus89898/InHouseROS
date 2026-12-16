@@ -36,9 +36,7 @@ without it, `echo` prints hex.
 | :--- | :--- |
 | `odometry_node` | A node publishing its pose to a subscriber in the same process |
 | `shm_publisher`, `shm_subscriber` | Text over a shared-memory ring; both take an optional segment name |
-| `generic_shm_pub`, `generic_shm_sub` | The latest value of a struct over shared memory |
-| `generic_shm_pubsub` | The same, in one process |
-| `dual_shm_pubsub` | Two segments feeding each other |
+| `struct_publisher`, `struct_subscriber` | A struct over a shared-memory ring |
 | `udp_receiver`, `udp_sender` | Typed topic over UDP; type lines in the sender |
 | `tcp_receiver`, `tcp_sender` | Shared memory relayed over TCP |
 | `zmq_demo_*`, `mqtt_demo_*`, `webrtc_*` | [Optional transports](../docs/guides/optional-transports.md) |

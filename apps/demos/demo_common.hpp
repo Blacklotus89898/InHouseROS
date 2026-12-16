@@ -16,6 +16,13 @@ struct Text64 {
     }
 };
 
+/// What the struct and WebRTC demos exchange, and where.
+struct Reading {
+    int id{0};
+    float value{0.0f};
+};
+inline constexpr const char* kReadingSegment = "/ihrs_reading";
+
 inline std::atomic<bool> g_interrupted{false};
 
 /// Ctrl+C sets g_interrupted instead of killing the process, so that

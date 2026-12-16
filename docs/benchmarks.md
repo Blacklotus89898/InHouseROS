@@ -11,7 +11,7 @@ and its counterparts for [iceoryx2](../bench/iceoryx2/src/main.rs) and
   about 3 to 6 times as long at 10 kHz.
 - **The ring alone** is faster than iceoryx2 for small messages on this machine. At
   32 KiB iceoryx2 is faster when spinning or sending at full speed.
-- At 1 and 10 kHz nothing was lost, except by the latest-value segment.
+- At 1 and 10 kHz nothing was lost.
 - InHouseROS does much less than ROS 2 or iceoryx2: one publisher per ring, no
   discovery, no reliable delivery, no type check beyond the size.
 
@@ -35,7 +35,6 @@ At 1 kHz:
 | Transport only | **SHM ring** | 41 / 72 | 41 / 103 | 45 / 85 |
 | Transport only | iceoryx2 | 50 / 112 | 50 / 175 | 50 / 125 |
 | Transport only | UDP loopback | 49 / 164 | 50 / 142 | 58 / 149 |
-| Transport only | SHM latest value | 1,049 / 1,358 | 1,057 / 1,366 | 1,078 / 1,387 |
 | Transport only | **SHM ring**, spinning | 0.24 / 0.81 | 0.94 / 6.49 | 5.17 / 24 |
 | Transport only | iceoryx2, spinning | 1.25 / 11 | 1.75 / 13 | 4.41 / 24 |
 | Inside one process | **InHouseROS topic** | 42 / 102 | 42 / 100 | 42 / 99 |
@@ -50,14 +49,12 @@ At 10 kHz:
 | Transport only | **SHM ring** | 2.05 / 35 | 2.67 / 42 | 7.09 / 47 |
 | Transport only | iceoryx2 | 4.25 / 47 | 4.72 / 46 | 6.83 / 48 |
 | Transport only | UDP loopback | 4.60 / 44 | 5.59 / 47 | 9.27 / 53 |
-| Transport only | SHM latest value | 77 / 153 | 82 / 155 | 82 / 159 |
 | Transport only | **SHM ring**, spinning | 0.20 / 0.47 | 0.80 / 2.53 | 5.07 / 20 |
 | Transport only | iceoryx2, spinning | 0.52 / 2.02 | 1.00 / 3.64 | 3.13 / 17 |
 | Inside one process | **InHouseROS topic** | 2.52 / 39 | 2.56 / 40 | 3.32 / 40 |
 
 "Spinning" receivers poll without sleeping and keep one CPU core busy. The others
-sleep until data arrives, except the latest-value segment, which polls at the message
-rate.
+sleep until data arrives.
 
 ## Throughput
 
@@ -85,8 +82,6 @@ Cyclone DDS results are rough: in earlier runs it lost up to half of the message
   time. A message between two InHouseROS nodes wakes only the receiver's executor, which
   is why it takes hardly longer than the bare ring. At 10 kHz the CPU sleeps less deeply and
   each wake-up costs less.
-- **The latest-value segment** waits for the next poll, and its publisher sleeps a full
-  period after each write, so it runs below the requested rate.
 - **Large messages favour iceoryx2.** The ring copies in 8-byte atomic steps, which the
   compiler cannot turn into a fast block copy.
 

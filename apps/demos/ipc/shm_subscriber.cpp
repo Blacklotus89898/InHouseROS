@@ -1,6 +1,6 @@
 // Prints text read from a shared-memory ring, until the publisher stops.
 // Usage: shm_subscriber [segment]  (default /my_shm)
-#include "../text_demo.hpp"
+#include "../demo_common.hpp"
 
 #include <ihrs/ipc/shm_ring.hpp>
 

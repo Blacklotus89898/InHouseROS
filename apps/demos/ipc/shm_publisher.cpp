@@ -1,6 +1,6 @@
 // Publishes a counter as text to a shared-memory ring.
 // Usage: shm_publisher [segment]   (default /my_shm)
-#include "../text_demo.hpp"
+#include "../demo_common.hpp"
 
 #include <ihrs/ipc/shm_ring.hpp>
 

@@ -20,8 +20,7 @@ endif()
 ihrs_add_app(demos/core/odometry_node.cpp ihrs::core)
 
 # --- IPC: shared memory -----------------------------------------------------
-foreach(demo shm_publisher shm_subscriber
-             generic_shm_pub generic_shm_sub generic_shm_pubsub dual_shm_pubsub)
+foreach(demo shm_publisher shm_subscriber struct_publisher struct_subscriber)
   ihrs_add_app(demos/ipc/${demo}.cpp ihrs::ipc)
 endforeach()
 
