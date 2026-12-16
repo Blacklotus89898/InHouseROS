@@ -146,17 +146,27 @@ protected:
     }
 
 private:
+    /// A dead publisher's segment is not an error: the next one replaces it.
+    [[noreturn]] void refuse(const std::string& why) const {
+        const std::string what = "shared memory segment '" + name() + "' " + why;
+        if (!segment_.creator_alive()) {
+            throw NoPublisherError(what);
+        }
+        throw std::runtime_error(what);
+    }
+
     template <typename SizeOf>
     ByteRingReader<Size> checked_reader(std::chrono::milliseconds timeout, SizeOf size_of) const {
         const RingHeader& h = header();
-        if (!wait_until([&h] { return h.magic.load(std::memory_order_acquire) != 0; }, timeout) ||
-            h.magic.load(std::memory_order_acquire) != kRingMagic) {
-            throw std::runtime_error("shared memory segment '" + name() + "' is not a ring");
+        if (!wait_until([&h] { return h.magic.load(std::memory_order_acquire) != 0; }, timeout)) {
+            throw NoPublisherError("shared memory segment '" + name() + "' is not ready");
+        }
+        if (h.magic.load(std::memory_order_acquire) != kRingMagic) {
+            refuse("is not a ring");
         }
         if (h.version != kRingVersion) {
-            throw std::runtime_error("shared memory segment '" + name() + "' is a version " +
-                                     std::to_string(h.version) + " ring; this program reads " +
-                                     std::to_string(kRingVersion));
+            refuse("is a version " + std::to_string(h.version) + " ring; this program reads " +
+                   std::to_string(kRingVersion));
         }
         // Read once, through volatile: what is checked must be what is used.
         const std::size_t element_size = static_cast<const volatile std::uint32_t&>(h.element_size);
@@ -164,8 +174,7 @@ private:
         const Size size = size_of(element_size);
         if (element_size == 0 || element_size != size.bytes() || !valid_ring_capacity(capacity) ||
             (segment_.size() - sizeof(RingHeader)) / slot_stride(element_size) < capacity) {
-            throw std::runtime_error("shared memory segment '" + name() +
-                                     "' is not a ring of this element type");
+            refuse("is not a ring of this element type");
         }
         return ByteRingReader<Size>(segment_.data(), capacity, size);
     }
@@ -188,8 +197,9 @@ class ShmRingSubscriber : public detail::RingSubscriberBase<detail::FixedSize<si
     using Size = detail::FixedSize<sizeof(T)>;
 
 public:
-    /// Throws std::runtime_error if the segment does not exist, is not ready
-    /// within `attach_timeout`, or is not a ring of elements of sizeof(T).
+    /// Throws NoPublisherError if the segment does not exist or is not ready
+    /// within `attach_timeout`, and std::runtime_error if it is not a ring of
+    /// elements of sizeof(T).
     explicit ShmRingSubscriber(
         std::string name,
         std::chrono::milliseconds attach_timeout = detail::kDefaultAttachTimeout)

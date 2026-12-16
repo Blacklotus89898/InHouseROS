@@ -41,8 +41,9 @@ the last one.
   per segment: a second one throws, unless the first is dead.
 - If a program is killed, its segment stays in `/dev/shm` until the publisher starts again.
   Handle `SIGINT` yourself if you want it removed on Ctrl+C.
-- A subscriber throws `std::runtime_error` if the segment does not exist, is not ready
-  within a timeout (2 s by default), or holds elements of another size.
+- A subscriber throws `NoPublisherError` if the segment does not exist or is not ready
+  within a timeout (2 s by default), and another `std::runtime_error` if it holds elements
+  of another size.
 - Segments are private to your user (`0600`). Segments that others own or can open are
   refused.
 - Endpoints cannot be copied and are not thread-safe; use one per thread.

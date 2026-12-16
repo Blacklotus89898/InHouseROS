@@ -3,7 +3,19 @@
 #include <chrono>
 #include <cstddef>
 #include <functional>
+#include <stdexcept>
 #include <string>
+
+namespace ihrs::ipc {
+
+/// There is no publisher to attach to: none has started, it is not ready yet, or
+/// it died. Trying again later may work.
+class NoPublisherError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+} // namespace ihrs::ipc
 
 namespace ihrs::ipc::detail {
 
@@ -27,7 +39,7 @@ inline constexpr std::chrono::milliseconds kDefaultAttachTimeout{2000};
 /// a file the creator has not sized yet (touching it would raise SIGBUS), then
 /// maps the creator's actual size.
 /// Throws std::invalid_argument for a zero size and std::runtime_error on any
-/// system-call failure or timeout.
+/// system-call failure or timeout; NoPublisherError if there is no creator.
 ///
 /// Security: segments are created owner-only (0600), and attaching to a
 /// segment owned by another user is refused (its contents cannot be trusted).

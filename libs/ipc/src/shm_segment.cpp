@@ -43,7 +43,12 @@ ShmSegment::ShmSegment(std::string name, std::size_t size, Mode mode,
     } else {
         fd_ = ::shm_open(name_.c_str(), O_RDONLY, 0);
         if (fd_ < 0) {
-            throw sys_error("shm_open failed for", name_);
+            const bool missing = errno == ENOENT;
+            const auto err = sys_error("shm_open failed for", name_);
+            if (missing) {
+                throw NoPublisherError(err.what());
+            }
+            throw err;
         }
         check_private();
         // The creator may not have called ftruncate() yet: wait for it,
@@ -60,10 +65,17 @@ ShmSegment::ShmSegment(std::string name, std::size_t size, Mode mode,
             },
             timeout);
         if (!sized) {
+            struct stat st {};
+            const bool unsized = ::fstat(fd_, &st) == 0 && st.st_size == 0;
+            const bool no_publisher = unsized || !creator_alive();
             release();
-            throw std::runtime_error("shared memory segment '" + name_ +
+            const std::string what = "shared memory segment '" + name_ +
                                      "' is smaller than expected (size mismatch, or its "
-                                     "creator never sized it)");
+                                     "creator never sized it)";
+            if (no_publisher) {
+                throw NoPublisherError(what);
+            }
+            throw std::runtime_error(what);
         }
     }
 

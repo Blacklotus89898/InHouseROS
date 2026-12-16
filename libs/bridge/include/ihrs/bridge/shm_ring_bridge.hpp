@@ -57,8 +57,10 @@ private:
 /// Publishes every sample of a shared-memory ring on a typed topic.
 ///
 /// The executor that runs the node's callbacks sleeps on the ring and reads it
-/// itself. The segment must exist at construction (std::runtime_error
-/// otherwise). If its publisher goes away later, the source waits for a new one.
+/// itself. While there is no publisher, at first or after it went away, the
+/// source looks for one every 50 ms. The constructor throws std::runtime_error
+/// if there is one but its ring cannot be used, such as one of another type size;
+/// with a publisher like that arriving later, connected() stays false.
 template <typename T>
 class ShmRingTopicSource final {
 public:
@@ -73,6 +75,9 @@ public:
     ShmRingTopicSource(const ShmRingTopicSource&) = delete;
     ShmRingTopicSource& operator=(const ShmRingTopicSource&) = delete;
 
+    /// Whether a publisher is there.
+    [[nodiscard]] bool connected() const { return input_->connected(); }
+
     /// Samples lost because the executor was too slow.
     [[nodiscard]] std::uint64_t dropped() const noexcept { return input_->dropped(); }
 
@@ -81,8 +86,13 @@ private:
     public:
         Input(std::shared_ptr<core::Pub<T>> pub, std::string segment)
             : segment_(std::move(segment)),
-              pub_(std::move(pub)),
-              ring_(std::make_shared<Ring>(segment_)) {}
+              pub_(std::move(pub)) {
+            try {
+                ring_ = attach();
+            } catch (const ipc::NoPublisherError&) {
+                // check_publisher() keeps looking
+            }
+        }
 
         Watch watch() override {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -104,6 +114,11 @@ private:
             check_publisher();
         }
 
+        [[nodiscard]] bool connected() {
+            std::lock_guard<std::mutex> lock(mutex_);
+            return ring_ != nullptr;
+        }
+
         [[nodiscard]] std::uint64_t dropped() const noexcept {
             return dropped_.load(std::memory_order_relaxed);
         }
@@ -114,6 +129,12 @@ private:
 
         static constexpr int kBatch = 64; // per dispatch(), so others get a turn
         static constexpr std::chrono::milliseconds kCheckPeriod{50};
+
+        /// Null if the publisher is dead; throws like ShmRingSubscriber.
+        [[nodiscard]] std::shared_ptr<Ring> attach() const {
+            auto ring = std::make_shared<Ring>(segment_, std::chrono::milliseconds(0));
+            return ring->publisher_alive() ? ring : nullptr;
+        }
 
         bool take(T& sample) {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -138,9 +159,9 @@ private:
             check_at_ = now + kCheckPeriod;
             if (ring_ == nullptr) {
                 try {
-                    ring_ = std::make_shared<Ring>(segment_, std::chrono::milliseconds(0));
+                    ring_ = attach();
                 } catch (const std::runtime_error&) {
-                    // no publisher yet
+                    // none yet, or not a usable one
                 }
             } else if (!ring_->publisher_alive() && !ring_->has_new()) {
                 dropped_before_ += ring_->dropped();
