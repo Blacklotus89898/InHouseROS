@@ -15,7 +15,7 @@
 using namespace ihrs::transport;
 
 // Helper: parse "id:1,value:0.5" into Reading
-bool parseMsg(const std::string& str, Reading& msg) {
+bool parse_msg(const std::string& str, Reading& msg) {
     std::istringstream ss(str);
     std::string token;
     while (std::getline(ss, token, ',')) {
@@ -38,16 +38,16 @@ int main() {
     try {
         ihrs::ipc::ShmRingPublisher<Reading> pub(kReadingSegment, 16, "/reading");
         WebRTCCallee callee(9000);
-        std::thread rtcThread([&callee] { callee.run(); });
+        std::thread rtc_thread([&callee] { callee.run(); });
 
         for (;;) {
             std::string raw;
-            if (!callee.tryGetReceivedData(raw)) {
+            if (!callee.try_get_received_data(raw)) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
                 continue;
             }
             Reading msg;
-            if (parseMsg(raw, msg)) {
+            if (parse_msg(raw, msg)) {
                 pub.publish(msg);
                 std::cout << "published: id=" << msg.id << ", value=" << msg.value << std::endl;
             } else {

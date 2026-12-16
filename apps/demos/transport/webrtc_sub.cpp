@@ -15,7 +15,7 @@
 using namespace ihrs::transport;
 
 // Serialize Reading to a string (e.g., "id:1,value:0.5")
-std::string serializeMsg(const Reading& msg) {
+std::string serialize_msg(const Reading& msg) {
     std::ostringstream oss;
     oss << "id:" << msg.id << ",value:" << msg.value;
     return oss.str();
@@ -26,16 +26,16 @@ int main() {
     try {
         ihrs::ipc::ShmRingSubscriber<Reading> sub(kReadingSegment);
         WebRTCCallee callee(9000);
-        std::thread rtcThread([&callee] { callee.run(); });
+        std::thread rtc_thread([&callee] { callee.run(); });
 
         Reading msg;
         for (Recv r = Recv::Empty; r != Recv::Disconnected;) {
             r = sub.receive(msg, std::chrono::seconds(1));
             if (r == Recv::Got || r == Recv::Overwritten) {
-                callee.sendData(serializeMsg(msg));
+                callee.send_data(serialize_msg(msg));
             }
         }
-        rtcThread.join();
+        rtc_thread.join();
     } catch (const std::exception& e) {
         std::cerr << e.what() << std::endl;
         return 1;

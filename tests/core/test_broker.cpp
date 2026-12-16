@@ -26,7 +26,7 @@ TEST_F(BrokerTest, DeliversMessageToSubscriber) {
     const auto sub = node.create_subscriber<int>("/t", [&](const int& v) { received = v; });
     node.create_publisher<int>("/t")->publish(7);
     EXPECT_EQ(received, 0); // only queued so far
-    broker.spinOnce();
+    broker.spin_once();
     EXPECT_EQ(received, 7);
 }
 
@@ -34,7 +34,7 @@ TEST_F(BrokerTest, IgnoresOtherTopics) {
     int calls = 0;
     const auto sub = node.create_subscriber<int>("/other", [&](const int&) { ++calls; });
     node.create_publisher<int>("/t")->publish(1);
-    broker.spinOnce();
+    broker.spin_once();
     EXPECT_EQ(calls, 0);
 }
 
@@ -43,7 +43,7 @@ TEST_F(BrokerTest, SupportsMultipleSubscribers) {
     const auto a = node.create_subscriber<int>("/t", [&](const int&) { ++calls; });
     const auto b = node.create_subscriber<int>("/t", [&](const int&) { ++calls; });
     node.create_publisher<int>("/t")->publish(1);
-    broker.spinOnce();
+    broker.spin_once();
     EXPECT_EQ(calls, 2);
 }
 
@@ -51,7 +51,7 @@ TEST_F(BrokerTest, IgnoresNullMessages) {
     int calls = 0;
     const auto token = broker.subscribe("/t", [&](MessagePtr) { ++calls; });
     broker.publish("/t", nullptr);
-    broker.spinOnce();
+    broker.spin_once();
     EXPECT_EQ(calls, 0);
     broker.unsubscribe("/t", token);
 }
@@ -62,16 +62,16 @@ TEST_F(BrokerTest, DestroyedSubscriberGetsNothing) {
     {
         const auto sub = node.create_subscriber<int>("/t", [&](const int&) { ++calls; });
         pub->publish(1);
-        broker.spinOnce();
+        broker.spin_once();
         EXPECT_EQ(calls, 1);
     }
     pub->publish(2);
-    broker.spinOnce();
+    broker.spin_once();
     EXPECT_EQ(calls, 1);
 }
 
 TEST_F(BrokerTest, BoundedQueueDropsOldest) {
-    broker.setMaxPending(2);
+    broker.set_max_pending(2);
     int calls = 0;
     int last = 0;
     const auto sub = node.create_subscriber<int>("/t", [&](const int& v) {
@@ -82,9 +82,9 @@ TEST_F(BrokerTest, BoundedQueueDropsOldest) {
     for (int i = 1; i <= 4; ++i) {
         pub->publish(i);
     }
-    EXPECT_EQ(broker.pendingCount(), 2u);
-    EXPECT_EQ(broker.droppedCount(), 2u);
-    broker.spinOnce();
+    EXPECT_EQ(broker.pending_count(), 2u);
+    EXPECT_EQ(broker.dropped_count(), 2u);
+    broker.spin_once();
     EXPECT_EQ(calls, 2);
     EXPECT_EQ(last, 4);
 }
@@ -96,7 +96,7 @@ TEST_F(BrokerTest, TokensAreIndependent) {
     const auto b = broker.subscribe("/t", [&](MessagePtr) { ++b_calls; });
     broker.unsubscribe("/t", a);
     broker.publish("/t", std::make_shared<Message>());
-    broker.spinOnce();
+    broker.spin_once();
     EXPECT_EQ(a_calls, 0);
     EXPECT_EQ(b_calls, 1);
     broker.unsubscribe("/t", b);
@@ -116,18 +116,18 @@ TEST_F(BrokerTest, PendingMessageNotDeliveredAfterSubscriberDestroyed) {
 
     node.create_publisher<int>("/t")->publish(1);
     owner.reset(); // with a message still queued
-    broker.spinOnce();
+    broker.spin_once();
     EXPECT_EQ(calls, 0);
 }
 
 // A callback may unsubscribe a sibling that still has a message queued in
-// the same spinOnce() batch; the sibling must not be called.
+// the same spin_once() batch; the sibling must not be called.
 TEST_F(BrokerTest, UnsubscribeDuringDispatchSkipsQueuedSibling) {
     int b_calls = 0;
     std::shared_ptr<Sub<int>> b;
     const auto a = node.create_subscriber<int>("/t", [&](const int&) { b.reset(); });
     b = node.create_subscriber<int>("/t", [&](const int&) { ++b_calls; });
     node.create_publisher<int>("/t")->publish(1);
-    broker.spinOnce();
+    broker.spin_once();
     EXPECT_EQ(b_calls, 0);
 }

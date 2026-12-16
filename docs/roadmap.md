@@ -15,15 +15,13 @@ The only list of planned work. Decisions are in [`adr/`](adr/README.md).
 - [x] TCP and UDP transports with stoppable receivers
 - [x] Bridge between topics, shared memory and UDP
 - [x] `cmake --install` and `find_package(InHouseROS)`
+- [x] API cleanup: one typed API ([ADR 0014](adr/0014-typed-api-only.md)), one shared-memory
+  transport ([ADR 0015](adr/0015-one-shared-memory-transport.md)), one naming style
 - [x] CI with AddressSanitizer, UBSan and ThreadSanitizer
 
 ## Next, in order
 
-1. [ ] **API cleanup.** The string shared-memory classes and the untyped
-   `Publisher`/`Subscriber` are gone ([ADR 0014](adr/0014-typed-api-only.md)), and the ring is
-   the only shared-memory transport ([ADR 0015](adr/0015-one-shared-memory-transport.md)).
-   Left: use one naming style.
-2. [ ] **v1.0** once the public API is stable.
+1. [ ] **v1.0** once the public API is stable.
 
 ## Known gaps
 

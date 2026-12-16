@@ -22,7 +22,7 @@ class OdometryNode : public Node {
 public:
     explicit OdometryNode(const NodeHandle& node) : pub_(node.create_publisher<Pose2D>("/odom")) {}
 
-    void onUpdate(double dt) override {
+    void on_update(double dt) override {
         constexpr double kSpeed = 0.5;    // m/s
         constexpr double kTurnRate = 0.2; // rad/s
         pose_.theta += kTurnRate * dt;
@@ -47,6 +47,6 @@ int main() {
 
     OdometryNode odom(node);
     Executor exec(ctx);
-    exec.addNode(&odom);
+    exec.add_node(&odom);
     exec.spin(10.0); // runs until Ctrl+C
 }

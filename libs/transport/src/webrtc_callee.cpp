@@ -19,7 +19,7 @@ WebRTCCallee::WebRTCCallee(int signalingPort)
     config.portRangeEnd = 10100;
 
     pc = std::make_shared<rtc::PeerConnection>(config);
-    setupPeerConnection();
+    setup_peer_connection();
 }
 
 WebRTCCallee::~WebRTCCallee() {
@@ -30,8 +30,8 @@ WebRTCCallee::~WebRTCCallee() {
 }
 
 void WebRTCCallee::run() {
-    setupSignalingServer();
-    signalingThread = std::thread([this]() { signalingLoop(); });
+    setup_signaling_server();
+    signalingThread = std::thread([this]() { signaling_loop(); });
 
     {
         std::unique_lock<std::mutex> lock(mtx);
@@ -65,7 +65,7 @@ void WebRTCCallee::run() {
     // std::cout << "[Callee] Shutdown complete." << std::endl;
 }
 
-void WebRTCCallee::sendData(const std::string& msg) {
+void WebRTCCallee::send_data(const std::string& msg) {
     if (dc && dc->isOpen()) {
         dc->send(msg);
         std::cout << "[Callee] Sent data: " << msg << std::endl;
@@ -74,20 +74,20 @@ void WebRTCCallee::sendData(const std::string& msg) {
     }
 }
 
-void WebRTCCallee::setupPeerConnection() {
+void WebRTCCallee::setup_peer_connection() {
     pc->onLocalCandidate([this](rtc::Candidate candidate) {
-        sendMessage("candidate:" + std::string(candidate));
+        send_message("candidate:" + std::string(candidate));
         std::cout << "[Callee] Sent ICE candidate to caller." << std::endl;
     });
 
     pc->onStateChange([this](rtc::PeerConnection::State state) {
-        std::cout << "[Callee] State changed: " << stateToString(state) << std::endl;
+        std::cout << "[Callee] State changed: " << state_to_string(state) << std::endl;
         connected = (state == rtc::PeerConnection::State::Connected);
         cv.notify_all();
     });
 
     pc->onLocalDescription([this](rtc::Description description) {
-        sendMessage("answer:" + std::string(description));
+        send_message("answer:" + std::string(description));
         std::cout << "[Callee] Sent answer SDP to caller." << std::endl;
         answerReady = true;
         cv.notify_all();
@@ -127,7 +127,7 @@ void WebRTCCallee::setupPeerConnection() {
     });
 }
 
-void WebRTCCallee::setupSignalingServer() {
+void WebRTCCallee::setup_signaling_server() {
     server_sock = socket(AF_INET, SOCK_STREAM, 0);
     if (server_sock < 0) throw std::runtime_error("socket failed");
 
@@ -145,9 +145,9 @@ void WebRTCCallee::setupSignalingServer() {
     std::cout << "[Callee] Caller connected." << std::endl;
 }
 
-void WebRTCCallee::signalingLoop() {
+void WebRTCCallee::signaling_loop() {
     std::string msg;
-    while (receiveMessage(msg)) {
+    while (receive_message(msg)) {
         if (msg.rfind("offer:", 0) == 0) {
             rtc::Description desc(msg.substr(6), rtc::Description::Type::Offer);
             pc->setRemoteDescription(desc);
@@ -161,13 +161,13 @@ void WebRTCCallee::signalingLoop() {
     }
 }
 
-void WebRTCCallee::sendMessage(const std::string& msg) {
+void WebRTCCallee::send_message(const std::string& msg) {
     uint32_t len = htonl(msg.size());
     if (send(sock, &len, sizeof(len), 0) != sizeof(len)) return;
     if (send(sock, msg.data(), msg.size(), 0) != (ssize_t)msg.size()) return;
 }
 
-bool WebRTCCallee::receiveMessage(std::string& out) {
+bool WebRTCCallee::receive_message(std::string& out) {
     uint32_t len = 0;
     ssize_t n = recv(sock, &len, sizeof(len), MSG_WAITALL);
     if (n <= 0) return false;
@@ -176,7 +176,7 @@ bool WebRTCCallee::receiveMessage(std::string& out) {
     return recv(sock, &out[0], len, MSG_WAITALL) == (ssize_t)len;
 }
 
-const char* WebRTCCallee::stateToString(rtc::PeerConnection::State state) const {
+const char* WebRTCCallee::state_to_string(rtc::PeerConnection::State state) const {
     switch (state) {
         case rtc::PeerConnection::State::New: return "New";
         case rtc::PeerConnection::State::Connecting: return "Connecting";
@@ -188,7 +188,7 @@ const char* WebRTCCallee::stateToString(rtc::PeerConnection::State state) const 
     }
 }
 
-bool WebRTCCallee::tryGetReceivedData(std::string& outMsg) {
+bool WebRTCCallee::try_get_received_data(std::string& outMsg) {
     std::lock_guard<std::mutex> lock(recvMutex);
     if (recvQueue.empty()) return false;
     outMsg = std::move(recvQueue.front());
@@ -196,7 +196,7 @@ bool WebRTCCallee::tryGetReceivedData(std::string& outMsg) {
     return true;
 }
 
-std::string WebRTCCallee::waitAndGetReceivedData() {
+std::string WebRTCCallee::wait_and_get_received_data() {
     std::unique_lock<std::mutex> lock(recvMutex);
     cv.wait(lock, [this]{ return !recvQueue.empty(); });
     std::string msg = std::move(recvQueue.front());

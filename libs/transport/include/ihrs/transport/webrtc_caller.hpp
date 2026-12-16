@@ -19,7 +19,7 @@ class WebRTCCaller {
 public:
     WebRTCCaller(const std::string& serverIp, int port);
     void start();                        // Start signaling and WebRTC
-    void sendData(const std::string&);   // Send message over data channel
+    void send_data(const std::string&);   // Send message over data channel
     void close();                        // Graceful shutdown
 
 private:
@@ -36,16 +36,16 @@ private:
     std::condition_variable cv;
     std::thread signalingThread;
 
-    void setupSocket();
-    void setupPeerConnection();
-    void setupDataChannel();
-    void handleSignaling();
-    void waitForConnection();
+    void setup_socket();
+    void setup_peer_connection();
+    void setup_data_channel();
+    void handle_signaling();
+    void wait_for_connection();
 
-    void sendMessage(const std::string&);
-    bool receiveMessage(std::string&);
+    void send_message(const std::string&);
+    bool receive_message(std::string&);
 
-    const char* stateToString(rtc::PeerConnection::State) const;
+    const char* state_to_string(rtc::PeerConnection::State) const;
 };
 
 } // namespace ihrs::transport

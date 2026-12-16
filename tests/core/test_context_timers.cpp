@@ -21,14 +21,14 @@ TEST(ContextTest, LocalContextIsIsolatedFromGlobal) {
       global_node.create_subscriber<int>("/iso", [&](const int&) { ++global_calls; });
 
   local_node.create_publisher<int>("/iso")->publish(1);
-  local.broker().spinOnce();
-  Broker::instance().spinOnce();
+  local.broker().spin_once();
+  Broker::instance().spin_once();
   EXPECT_EQ(local_calls, 1);
   EXPECT_EQ(global_calls, 0);
 
   global_node.create_publisher<int>("/iso")->publish(1);
-  local.broker().spinOnce();
-  Broker::instance().spinOnce();
+  local.broker().spin_once();
+  Broker::instance().spin_once();
   EXPECT_EQ(local_calls, 1);
   EXPECT_EQ(global_calls, 1);
 }
@@ -56,7 +56,7 @@ TEST(ExecutorTimerTest, FiresPeriodically) {
   std::atomic<int> ticks{0};
 
   const auto timer_id [[maybe_unused]] =
-      exec.addTimer(std::chrono::duration<double>(0.02), [&] { ++ticks; }); // 50 Hz
+      exec.add_timer(std::chrono::duration<double>(0.02), [&] { ++ticks; }); // 50 Hz
 
   std::thread spinner([&] { exec.spin(200.0); });
   std::this_thread::sleep_for(std::chrono::milliseconds(150));
@@ -72,11 +72,11 @@ TEST(ExecutorTimerTest, CancelStopsFiring) {
   Executor exec(local);
   std::atomic<int> ticks{0};
 
-  const auto id = exec.addTimer(std::chrono::duration<double>(0.02), [&] { ++ticks; });
+  const auto id = exec.add_timer(std::chrono::duration<double>(0.02), [&] { ++ticks; });
 
   std::thread spinner([&] { exec.spin(200.0); });
   std::this_thread::sleep_for(std::chrono::milliseconds(80));
-  exec.cancelTimer(id);
+  exec.cancel_timer(id);
   const int at_cancel = ticks.load();
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
   exec.stop();
@@ -86,7 +86,7 @@ TEST(ExecutorTimerTest, CancelStopsFiring) {
   EXPECT_LE(ticks.load(), at_cancel + 2); // at most one in-flight tick after cancel
 }
 
-// Regression: addTimer() from inside a timer callback is documented as safe;
+// Regression: add_timer() from inside a timer callback is documented as safe;
 // it must not invalidate the timer list being iterated.
 TEST(ExecutorTimerTest, AddTimerFromInsideTimerCallback) {
   Context local;
@@ -94,10 +94,10 @@ TEST(ExecutorTimerTest, AddTimerFromInsideTimerCallback) {
   int outer_fires = 0;
   std::atomic<int> inner_fires{0};
 
-  (void)exec.addTimer(std::chrono::milliseconds(1), [&] {
+  (void)exec.add_timer(std::chrono::milliseconds(1), [&] {
     if (outer_fires++ < 3) {
       for (int i = 0; i < 16; ++i) { // force vector reallocation
-        (void)exec.addTimer(std::chrono::milliseconds(1), [&] { ++inner_fires; });
+        (void)exec.add_timer(std::chrono::milliseconds(1), [&] { ++inner_fires; });
       }
     }
   });

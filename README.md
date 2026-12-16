@@ -47,7 +47,7 @@ int main() {
     auto pub = node.create_publisher<Pose>("/odom");
 
     ihrs::core::Executor exec(ctx);
-    const auto timer = exec.addTimer(std::chrono::milliseconds(100), [&] {
+    const auto timer = exec.add_timer(std::chrono::milliseconds(100), [&] {
         pub->publish({1.0, 2.0, 0.0});
     });
     (void)timer;       // id, only needed to cancel

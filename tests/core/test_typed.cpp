@@ -107,7 +107,7 @@ TEST(TypedTest, MultipleSubscribersAllReceive) {
   auto pub = node.create_publisher<ImuSample>("/fan");
 
   pub->publish(ImuSample{});
-  ctx.broker().spinOnce();
+  ctx.broker().spin_once();
 
   EXPECT_EQ(a.load(), 1);
   EXPECT_EQ(b.load(), 1);
@@ -127,7 +127,7 @@ TEST(TypedTest, NonTrivialPayloadWithCodecRoundTripsInProcess) {
 
   pub->publish(TextPayload{"hello typed world"});
   pub->publish(TextPayload{"second"});
-  ctx.broker().spinOnce();
+  ctx.broker().spin_once();
 
   EXPECT_EQ(received.load(), 2);
   EXPECT_EQ(last, "second");
@@ -147,7 +147,7 @@ TEST(TypedTest, TypeMismatchIsRejected) {
 
   auto sub = node.create_subscriber<Meters>("/distance", [](const Meters&) {}); // same type: fine
   pub->publish(Meters{3.5});
-  ctx.broker().spinOnce();
+  ctx.broker().spin_once();
   SUCCEED();
 }
 
@@ -179,7 +179,7 @@ TEST(TypedTest, ForeignUntypedMessagesAreIgnored) {
   ctx.broker().publish("/mixed", std::make_shared<Message>());
 
   pub->publish(ImuSample{});
-  ctx.broker().spinOnce();
+  ctx.broker().spin_once();
 
   EXPECT_EQ(received.load(), 1); // foreign message skipped, typed one delivered
 }
@@ -194,7 +194,7 @@ TEST(TypedTest, MoveKeepsBindingAlive) {
 
   auto pub2 = std::move(pub);
   pub2->publish(ImuSample{});
-  ctx.broker().spinOnce();
+  ctx.broker().spin_once();
   EXPECT_EQ(received.load(), 1);
 
   // Type binding stays registered through the move.
@@ -231,7 +231,7 @@ TEST(DirectSubscriberTest, RunsInsidePublishWithoutAnExecutor) {
   }
   EXPECT_EQ(seen, (std::vector<int>{1, 2, 3}));
   EXPECT_EQ(thread, std::this_thread::get_id());
-  EXPECT_EQ(ctx.broker().pendingCount(), 0u);
+  EXPECT_EQ(ctx.broker().pending_count(), 0u);
 
   sub.reset();
   pub->publish(Step{4});
@@ -248,7 +248,7 @@ TEST(DirectSubscriberTest, QueuedSubscribersOfTheSameTopicStillWaitForTheExecuto
   node.create_publisher<Step>("/s")->publish(Step{1});
   EXPECT_EQ(direct, 1);
   EXPECT_EQ(queued, 0);
-  ctx.broker().spinOnce();
+  ctx.broker().spin_once();
   EXPECT_EQ(direct, 1);
   EXPECT_EQ(queued, 1);
 }

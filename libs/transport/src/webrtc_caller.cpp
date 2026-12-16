@@ -23,20 +23,20 @@ void WebRTCCaller::start() {
 
     peerConnection = std::make_shared<rtc::PeerConnection>(config);
 
-    setupSocket();
-    setupPeerConnection();
+    setup_socket();
+    setup_peer_connection();
 
     dataChannel = peerConnection->createDataChannel("test");
-    setupDataChannel();
+    setup_data_channel();
 
     peerConnection->setLocalDescription();
 
-    signalingThread = std::thread(&WebRTCCaller::handleSignaling, this);
+    signalingThread = std::thread(&WebRTCCaller::handle_signaling, this);
 
-    waitForConnection();
+    wait_for_connection();
 }
 
-void WebRTCCaller::sendData(const std::string& msg) {
+void WebRTCCaller::send_data(const std::string& msg) {
     if (dataChannel && dataChannel->isOpen()) {
         dataChannel->send(msg);
         std::cout << "[Caller] Sent data: " << msg << std::endl;
@@ -64,7 +64,7 @@ void WebRTCCaller::close() {
     std::cout << "[Caller] Shutdown complete." << std::endl;
 }
 
-void WebRTCCaller::setupSocket() {
+void WebRTCCaller::setup_socket() {
     sock = socket(AF_INET, SOCK_STREAM, 0);
     if (sock < 0) throw std::runtime_error("Failed to create socket");
 
@@ -78,25 +78,25 @@ void WebRTCCaller::setupSocket() {
     std::cout << "[Caller] Connected to signaling server." << std::endl;
 }
 
-void WebRTCCaller::setupPeerConnection() {
+void WebRTCCaller::setup_peer_connection() {
     peerConnection->onLocalCandidate([this](rtc::Candidate candidate) {
         std::string msg = "candidate:" + std::string(candidate);
-        sendMessage(msg);
+        send_message(msg);
     });
 
     peerConnection->onStateChange([this](rtc::PeerConnection::State state) {
-        std::cout << "[Caller] State changed: " << stateToString(state) << std::endl;
+        std::cout << "[Caller] State changed: " << state_to_string(state) << std::endl;
         connected = (state == rtc::PeerConnection::State::Connected);
         cv.notify_all();
     });
 
     peerConnection->onLocalDescription([this](rtc::Description description) {
         std::string msg = "offer:" + std::string(description);
-        sendMessage(msg);
+        send_message(msg);
     });
 }
 
-void WebRTCCaller::setupDataChannel() {
+void WebRTCCaller::setup_data_channel() {
     dataChannel->onOpen([this]() {
         std::cout << "[Caller] Data channel open." << std::endl;
         dataChannelReady = true;
@@ -114,9 +114,9 @@ void WebRTCCaller::setupDataChannel() {
     });
 }
 
-void WebRTCCaller::handleSignaling() {
+void WebRTCCaller::handle_signaling() {
     std::string msg;
-    while (receiveMessage(msg)) {
+    while (receive_message(msg)) {
         if (msg.rfind("answer:", 0) == 0 && !answerSet.exchange(true)) {
             std::string sdp = msg.substr(7);
             peerConnection->setRemoteDescription(rtc::Description(sdp, rtc::Description::Type::Answer));
@@ -127,7 +127,7 @@ void WebRTCCaller::handleSignaling() {
     }
 }
 
-void WebRTCCaller::waitForConnection() {
+void WebRTCCaller::wait_for_connection() {
     std::unique_lock<std::mutex> lock(mtx);
     if (!cv.wait_for(lock, std::chrono::seconds(30), [this] { return connected.load(); }))
         std::cerr << "[Caller] Timeout waiting for connection." << std::endl;
@@ -136,13 +136,13 @@ void WebRTCCaller::waitForConnection() {
         std::cerr << "[Caller] Timeout waiting for data channel." << std::endl;
 }
 
-void WebRTCCaller::sendMessage(const std::string& msg) {
+void WebRTCCaller::send_message(const std::string& msg) {
     uint32_t len = htonl(msg.size());
     send(sock, &len, sizeof(len), 0);
     send(sock, msg.data(), msg.size(), 0);
 }
 
-bool WebRTCCaller::receiveMessage(std::string& out) {
+bool WebRTCCaller::receive_message(std::string& out) {
     uint32_t len = 0;
     ssize_t n = recv(sock, &len, sizeof(len), MSG_WAITALL);
     if (n == 0 || n != sizeof(len)) return false;
@@ -151,7 +151,7 @@ bool WebRTCCaller::receiveMessage(std::string& out) {
     return recv(sock, &out[0], len, MSG_WAITALL) == (ssize_t)len;
 }
 
-const char* WebRTCCaller::stateToString(rtc::PeerConnection::State state) const {
+const char* WebRTCCaller::state_to_string(rtc::PeerConnection::State state) const {
     switch (state) {
         case rtc::PeerConnection::State::New: return "New";
         case rtc::PeerConnection::State::Connecting: return "Connecting";

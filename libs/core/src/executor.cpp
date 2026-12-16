@@ -4,15 +4,15 @@
 
 namespace ihrs::core {
 
-void Executor::addNode(Node* node) {
+void Executor::add_node(Node* node) {
     if (node == nullptr) {
         return;
     }
     nodes_.push_back(node);
-    node->onInit();
+    node->on_init();
 }
 
-Executor::TimerId Executor::addTimer(std::chrono::duration<double> period, TimerCallback cb) {
+Executor::TimerId Executor::add_timer(std::chrono::duration<double> period, TimerCallback cb) {
     const auto ticks = std::chrono::duration_cast<std::chrono::steady_clock::duration>(period);
     std::lock_guard<std::mutex> lock(timers_mutex_);
     const TimerId id = next_timer_id_++;
@@ -21,17 +21,17 @@ Executor::TimerId Executor::addTimer(std::chrono::duration<double> period, Timer
     return id;
 }
 
-void Executor::cancelTimer(TimerId id) {
+void Executor::cancel_timer(TimerId id) {
     std::lock_guard<std::mutex> lock(timers_mutex_);
     for (Timer& t : timers_) {
         if (t.id == id) {
-            t.cancelled = true; // compacted at the end of the next runTimers()
+            t.cancelled = true; // compacted at the end of the next run_timers()
             return;
         }
     }
 }
 
-void Executor::runTimers(const std::chrono::steady_clock::time_point& now) {
+void Executor::run_timers(const std::chrono::steady_clock::time_point& now) {
     // Callbacks run without the lock held, so they may add/cancel timers
     // (and other threads may too) without invalidating any iteration.
     std::vector<TimerId> due;
@@ -73,23 +73,23 @@ void Executor::spin(double hz) {
         const bool cycle_due = now >= next_cycle;
         if (cycle_due) {
             next_cycle = now + period;
-            runTimers(now);
+            run_timers(now);
         }
         // One batch only: messages that callbacks publish wait for the next
         // pass, so they cannot hold up a cycle or stop().
-        broker_.spinOnce();
+        broker_.spin_once();
         if (cycle_due) {
             for (Node* node : nodes_) {
-                node->onUpdate(std::chrono::duration<double>(period).count());
+                node->on_update(std::chrono::duration<double>(period).count());
             }
         }
-        broker_.waitForWork(next_cycle, running_);
+        broker_.wait_for_work(next_cycle, running_);
     }
 }
 
 void Executor::stop() {
     running_.store(false, std::memory_order_relaxed);
-    broker_.wakeWaiters();
+    broker_.wake_waiters();
 }
 
 } // namespace ihrs::core

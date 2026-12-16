@@ -41,7 +41,7 @@ private:
       if (watch.word != last_word || watch.seen != last_seen) {
         last_word = watch.word;
         last_seen = watch.seen;
-        broker_.wakeWaiters();
+        broker_.wake_waiters();
       }
       const detail::FutexWait wait{watch.word.get(), watch.seen};
       detail::futex_wait_any({&wait, 1}, std::chrono::steady_clock::now() + kSlice);
@@ -59,14 +59,14 @@ Broker::Broker() : sources_(std::make_shared<SourceList>()) {}
 Broker::~Broker() = default;
 
 Broker::Token Broker::subscribe(const std::string& topic, Callback cb) {
-  return addSubscription(topic, std::move(cb), false);
+  return add_subscription(topic, std::move(cb), false);
 }
 
-Broker::Token Broker::subscribeDirect(const std::string& topic, Callback cb) {
-  return addSubscription(topic, std::move(cb), true);
+Broker::Token Broker::subscribe_direct(const std::string& topic, Callback cb) {
+  return add_subscription(topic, std::move(cb), true);
 }
 
-Broker::Token Broker::addSubscription(const std::string& topic, Callback cb, bool direct) {
+Broker::Token Broker::add_subscription(const std::string& topic, Callback cb, bool direct) {
   std::lock_guard<std::mutex> lock(mutex_);
   const Token token = next_token_++;
   subscribers_[topic].push_back(std::make_shared<Subscription>(token, std::move(cb), direct));
@@ -135,7 +135,7 @@ void Broker::publish(const std::string& topic, MessagePtr msg) {
   }
 }
 
-void Broker::addSource(std::shared_ptr<EventSource> source) {
+void Broker::add_source(std::shared_ptr<EventSource> source) {
   {
     std::lock_guard<std::mutex> lock(mutex_);
     auto next = std::make_shared<SourceList>(*sources_);
@@ -147,10 +147,10 @@ void Broker::addSource(std::shared_ptr<EventSource> source) {
       relays_.try_emplace(key, std::make_unique<Relay>(*this, std::move(source)));
     }
   }
-  wakeWaiters(); // a sleeping executor does not know this source yet
+  wake_waiters(); // a sleeping executor does not know this source yet
 }
 
-void Broker::removeSource(const std::shared_ptr<EventSource>& source) {
+void Broker::remove_source(const std::shared_ptr<EventSource>& source) {
   std::unique_ptr<Relay> relay; // joins its thread after the lock is released
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -162,11 +162,11 @@ void Broker::removeSource(const std::shared_ptr<EventSource>& source) {
       relays_.erase(it);
     }
   }
-  wakeWaiters(); // a sleeping executor still holds the old list
+  wake_waiters(); // a sleeping executor still holds the old list
 }
 
-void Broker::waitForWork(std::chrono::steady_clock::time_point deadline,
-                         const std::atomic<bool>& running) {
+void Broker::wait_for_work(std::chrono::steady_clock::time_point deadline,
+                           const std::atomic<bool>& running) {
   // wake_word_ is read before anything is checked, and every later change to
   // what is checked also changes it, so the wait below cannot miss one.
   std::shared_ptr<const SourceList> sources;
@@ -202,7 +202,7 @@ void Broker::waitForWork(std::chrono::steady_clock::time_point deadline,
   --sleepers_;
 }
 
-void Broker::wakeWaiters() {
+void Broker::wake_waiters() {
   {
     // Under the mutex, so a waiter sees the new value or is already asleep.
     std::lock_guard<std::mutex> lock(mutex_);
@@ -211,7 +211,7 @@ void Broker::wakeWaiters() {
   detail::futex_wake_shared(wake_word_);
 }
 
-void Broker::spinOnce() {
+void Broker::spin_once() {
   std::shared_ptr<const SourceList> sources;
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -235,17 +235,17 @@ void Broker::spinOnce() {
   }
 }
 
-std::size_t Broker::pendingCount() const {
+std::size_t Broker::pending_count() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return queue_.size();
 }
 
-std::size_t Broker::droppedCount() const {
+std::size_t Broker::dropped_count() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return dropped_;
 }
 
-void Broker::setMaxPending(std::size_t max_pending) {
+void Broker::set_max_pending(std::size_t max_pending) {
   std::lock_guard<std::mutex> lock(mutex_);
   max_pending_ = max_pending;
 }

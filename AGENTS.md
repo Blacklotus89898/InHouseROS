@@ -56,6 +56,8 @@ Each library has `include/ihrs/<lib>/…` (public headers) and `src/`.
   RAII for subscriptions, sockets and SHM segments.
 - **Sanitizers are green** — `sanitize` (leaks, UB, memory errors) and `tsan` (data races).
   Bugs found by a sanitizer get a regression test that fails without the fix.
+- **Names:** `PascalCase` types, `snake_case` functions and variables, `member_` for private
+  members, `kConstant`. `ihrs::algo` still mixes styles; match the file you are in there.
 - Public headers under `include/ihrs/<lib>/`; no `using namespace` in headers.
 
 ## Adding a feature

@@ -11,7 +11,7 @@ namespace ihrs::core {
 /// Something outside the broker, such as a shared-memory ring, that an
 /// executor can sleep on and then serve on its own thread.
 ///
-/// Register it with Broker::addSource(). Both functions may be called from
+/// Register it with Broker::add_source(). Both functions may be called from
 /// different threads.
 class EventSource {
 public:

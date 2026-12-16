@@ -13,7 +13,7 @@ int main() {
         std::cout << "Type messages to send ('exit' or Ctrl+D to quit):\n";
         std::string line;
         while (std::getline(std::cin, line) && line != "exit") {
-            caller.sendData(line);
+            caller.send_data(line);
         }
         caller.close();
     } catch (const std::exception& e) {
