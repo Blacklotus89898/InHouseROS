@@ -23,7 +23,7 @@ flowchart LR
 | `Pub<T>` | Publishes values of `T` on a topic; never blocks |
 | `Sub<T>` | RAII registration; destructor removes the callback safely |
 | `Node` | `on_init()` / `on_update(dt)` contract for executor-driven logic |
-| `Executor` | Dispatches messages on arrival, runs timers and nodes at a fixed rate; prompt `stop()` |
+| `Executor` | Dispatches messages on arrival, runs timers on time and nodes at a fixed rate; prompt `stop()` |
 
 ## Semantics
 
@@ -40,8 +40,8 @@ flowchart LR
   Inspect it in your telemetry if you care about message loss.
 - **Lifetime**: a `Sub<T>` must not outlive its callback's captures; a
   `Node` must outlive the `Executor` it was added to.
-- **Threading**: `Executor::stop()` may be called from any thread and from
-  inside a callback. It locks a mutex, so do not call it from a signal handler.
+- **Threading**: `Executor::stop()` may be called from any thread, a callback or a
+  signal handler.
 
 ## Minimal example
 
@@ -64,6 +64,15 @@ int main() {
     Executor exec(ctx);
     exec.spin(100.0); // until stop()
 }
+```
+
+To end on Ctrl+C, so that destructors run and remove shared-memory segments:
+
+```cpp
+static Executor* g_exec = &exec; // `exec` as above
+std::signal(SIGINT, [](int) { g_exec->stop(); });
+exec.spin(100.0);
+std::signal(SIGINT, SIG_DFL); // before `exec` is destroyed
 ```
 
 ## Tests

@@ -125,13 +125,18 @@ private:
 
   Token add_subscription(const std::string& topic, Callback cb, bool direct);
 
-  /// Blocks until a task is pending, a source needs service, `running` is
-  /// false or `deadline` passes. May return early.
-  void wait_for_work(std::chrono::steady_clock::time_point deadline,
-                     const std::atomic<bool>& running);
+  /// Changes whenever there may be something new to do.
+  [[nodiscard]] std::uint32_t wake_count() const noexcept {
+    return wake_word_.load(std::memory_order_acquire);
+  }
 
-  /// Makes every wait_for_work() check its `running` flag again.
-  void wake_waiters();
+  /// Blocks until a task is pending, a source needs service, wake_count() is
+  /// no longer `seen` or `deadline` passes. May return early. Read `seen`
+  /// before checking whatever else could make waiting wrong.
+  void wait_for_work(std::chrono::steady_clock::time_point deadline, std::uint32_t seen);
+
+  /// Ends every wait_for_work(). Lock-free: may run in a signal handler.
+  void wake_waiters() noexcept;
 
   /// Shared between the subscriber list and queued tasks; `alive` is
   /// cleared on unsubscribe so stale queued tasks are skipped.
@@ -159,7 +164,7 @@ private:
   class Relay; // helper thread for kernels without futex_waitv()
 
   mutable std::mutex mutex_;
-  std::atomic<std::uint32_t> wake_word_{0}; // changes, under mutex_, to end a wait
+  std::atomic<std::uint32_t> wake_word_{0}; // changes to end a wait
   int sleepers_ = 0;                        // threads in wait_for_work()
   std::shared_ptr<const SourceList> sources_; // replaced, never modified
   std::unordered_map<std::string, std::vector<SubscriptionPtr>> subscribers_;

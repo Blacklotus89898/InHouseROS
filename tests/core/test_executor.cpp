@@ -6,8 +6,11 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <csignal>
 #include <ctime>
 #include <functional>
+#include <pthread.h>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -140,7 +143,7 @@ TEST(ExecutorTest, EndlessMessagesChangeNeitherUpdateNorTimerRate) {
   Executor exec(ctx);
   exec.add_node(&node);
   std::atomic<int> fired{0};
-  (void)exec.add_timer(1ms, [&] { ++fired; }); // shorter than the cycle
+  (void)exec.add_timer(1ms, [&] { ++fired; });
 
   pub->publish(Ping{0});
   const auto t0 = std::chrono::steady_clock::now();
@@ -154,7 +157,7 @@ TEST(ExecutorTest, EndlessMessagesChangeNeitherUpdateNorTimerRate) {
   EXPECT_GE(node.count.load(), 5);
   EXPECT_LE(node.count.load(), most);
   EXPECT_GE(fired.load(), 5);
-  EXPECT_LE(fired.load(), most);
+  EXPECT_LE(fired.load(), static_cast<int>(elapsed.count() * 1000.0) + 1);
   EXPECT_GT(messages.load(), 10 * node.count.load());
 }
 
@@ -229,4 +232,72 @@ TEST(ExecutorTest, DoesNotRushToCatchUpAfterALongStall) {
   const auto soon = std::count_if(updates.begin() + 1, updates.end(),
                                   [&](auto t) { return t < updates[1] + 50ms; });
   EXPECT_LE(soon, 7); // one every 10 ms, plus one at once; 30 were missed
+}
+
+TEST(ExecutorTest, TimersDoNotWaitForTheNextCycle) {
+  Executor exec;
+  std::atomic<int> fired{0};
+  (void)exec.add_timer(10ms, [&] { ++fired; });
+  std::thread spinner([&] { exec.spin(0.1); }); // 10 s cycle
+  EXPECT_TRUE(within(2000ms, [&] { return fired >= 10; }));
+  exec.stop();
+  spinner.join();
+}
+
+TEST(ExecutorTest, TimerAddedWhileTheExecutorSleepsIsNoticed) {
+  Executor exec;
+  std::atomic<bool> fired{false};
+  std::thread spinner([&] { exec.spin(0.1); });
+  std::this_thread::sleep_for(50ms); // asleep until the next cycle
+  (void)exec.add_timer(10ms, [&] { fired = true; });
+  EXPECT_TRUE(within(1000ms, [&] { return fired.load(); }));
+  exec.stop();
+  spinner.join();
+}
+
+TEST(ExecutorTest, RejectsTimersWithoutAPeriod) {
+  Executor exec;
+  EXPECT_THROW((void)exec.add_timer(0ms, [] {}), std::invalid_argument);
+  EXPECT_THROW((void)exec.add_timer(-1ms, [] {}), std::invalid_argument);
+}
+
+namespace {
+std::atomic<Executor*> g_signalled{nullptr};
+std::atomic<int> g_handled{0};
+} // namespace
+
+// Regression: stop() locked the broker's mutex. A signal handler calling it
+// on a thread that was inside publish() waited for that thread, so for itself.
+TEST(ExecutorTest, StopMayBeCalledFromASignalHandler) {
+  Context ctx;
+  auto node = ctx.create_node("n");
+  auto sub = node.create_subscriber<Ping>("/ping", [](const Ping&) {});
+  Executor exec(ctx);
+  g_signalled = &exec;
+  g_handled = 0;
+  struct sigaction action {};
+  struct sigaction before {};
+  action.sa_handler = [](int) {
+    g_signalled.load()->stop();
+    ++g_handled;
+  };
+  ASSERT_EQ(::sigaction(SIGUSR1, &action, &before), 0);
+
+  std::atomic<bool> done{false};
+  std::thread publisher([&] {
+    auto pub = node.create_publisher<Ping>("/ping");
+    while (!done) {
+      pub->publish(Ping{0});
+    }
+  });
+  std::thread spinner([&] { exec.spin(0.1); });
+  for (int i = 0; i < 300; ++i) {
+    ::pthread_kill(publisher.native_handle(), SIGUSR1);
+    std::this_thread::sleep_for(100us);
+  }
+  EXPECT_TRUE(within(2000ms, [] { return g_handled > 0; }));
+  spinner.join();
+  done = true;
+  publisher.join();
+  ::sigaction(SIGUSR1, &before, nullptr);
 }

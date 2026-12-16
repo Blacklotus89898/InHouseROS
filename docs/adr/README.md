@@ -21,6 +21,7 @@ change a decision, write a new ADR and mark the old one superseded.
 | [0013](0013-find-topics-through-ring-headers.md) | Find topics by reading the headers of shared-memory rings | Accepted |
 | [0014](0014-typed-api-only.md) | Keep one typed API and remove the string and untyped ones | Accepted |
 | [0015](0015-one-shared-memory-transport.md) | Keep the ring as the only shared-memory transport | Accepted |
+| [0016](0016-timers-and-stop-do-not-wait.md) | Run timers on their own schedule, and let signal handlers call `stop()` | Accepted |
 
 ADRs 0004–0009 record decisions made in September 2026 and were written down
 later, so their dates are older than 0001–0003.

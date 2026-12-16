@@ -1,6 +1,7 @@
 #include "ihrs/core/executor.hpp"
 
 #include <algorithm>
+#include <stdexcept>
 
 namespace ihrs::core {
 
@@ -27,10 +28,17 @@ void Executor::add_node(Node* node) {
 
 Executor::TimerId Executor::add_timer(std::chrono::duration<double> period, TimerCallback cb) {
     const auto ticks = std::chrono::duration_cast<std::chrono::steady_clock::duration>(period);
-    std::lock_guard<std::mutex> lock(timers_mutex_);
-    const TimerId id = next_timer_id_++;
-    timers_.push_back(
-        Timer{id, ticks, std::chrono::steady_clock::now() + ticks, std::move(cb), false});
+    if (ticks <= std::chrono::steady_clock::duration::zero()) {
+        throw std::invalid_argument("timer period must be positive");
+    }
+    TimerId id = 0;
+    {
+        std::lock_guard<std::mutex> lock(timers_mutex_);
+        id = next_timer_id_++;
+        timers_.push_back(
+            Timer{id, ticks, std::chrono::steady_clock::now() + ticks, std::move(cb), false});
+    }
+    broker_.wake_waiters(); // spin() may sleep past the new timer
     return id;
 }
 
@@ -44,7 +52,8 @@ void Executor::cancel_timer(TimerId id) {
     }
 }
 
-void Executor::run_timers(const std::chrono::steady_clock::time_point& now) {
+std::chrono::steady_clock::time_point
+Executor::run_timers(std::chrono::steady_clock::time_point now) {
     // Callbacks run without the lock held, so they may add/cancel timers
     // (and other threads may too) without invalidating any iteration.
     std::vector<TimerId> due;
@@ -52,7 +61,7 @@ void Executor::run_timers(const std::chrono::steady_clock::time_point& now) {
         std::lock_guard<std::mutex> lock(timers_mutex_);
         for (Timer& t : timers_) {
             if (!t.cancelled && now >= t.next) {
-                t.next = next_due(t.next, t.period, now); // at most one fire per cycle
+                t.next = next_due(t.next, t.period, now);
                 due.push_back(t.id);
             }
         }
@@ -73,6 +82,11 @@ void Executor::run_timers(const std::chrono::steady_clock::time_point& now) {
     }
     std::lock_guard<std::mutex> lock(timers_mutex_);
     std::erase_if(timers_, [](const Timer& t) { return t.cancelled; });
+    auto next = std::chrono::steady_clock::time_point::max();
+    for (const Timer& t : timers_) {
+        next = std::min(next, t.next);
+    }
+    return next;
 }
 
 void Executor::spin(double hz) {
@@ -81,13 +95,18 @@ void Executor::spin(double hz) {
         std::chrono::duration<double>(hz > 0.0 ? 1.0 / hz : 0.0));
 
     auto next_cycle = clock::now();
-    while (running_.load(std::memory_order_relaxed)) {
+    for (;;) {
+        // Read before everything that can end the wait below: stop(), timers.
+        const std::uint32_t seen = broker_.wake_count();
+        if (!running_.load(std::memory_order_relaxed)) {
+            return;
+        }
         const auto now = clock::now();
         const bool cycle_due = now >= next_cycle;
         if (cycle_due) {
             next_cycle = next_due(next_cycle, period, now);
-            run_timers(now);
         }
+        const auto next_timer = run_timers(now);
         // One batch only: messages that callbacks publish wait for the next
         // pass, so they cannot hold up a cycle or stop().
         broker_.spin_once();
@@ -96,11 +115,11 @@ void Executor::spin(double hz) {
                 node->on_update(std::chrono::duration<double>(period).count());
             }
         }
-        broker_.wait_for_work(next_cycle, running_);
+        broker_.wait_for_work(std::min(next_cycle, next_timer), seen);
     }
 }
 
-void Executor::stop() {
+void Executor::stop() noexcept {
     running_.store(false, std::memory_order_relaxed);
     broker_.wake_waiters();
 }

@@ -165,20 +165,19 @@ void Broker::remove_source(const std::shared_ptr<EventSource>& source) {
   wake_waiters(); // a sleeping executor still holds the old list
 }
 
-void Broker::wait_for_work(std::chrono::steady_clock::time_point deadline,
-                           const std::atomic<bool>& running) {
-  // wake_word_ is read before anything is checked, and every later change to
-  // what is checked also changes it, so the wait below cannot miss one.
+void Broker::wait_for_work(std::chrono::steady_clock::time_point deadline, std::uint32_t seen) {
+  // `seen` was read before anything was checked, and every later change to
+  // what is checked also changes wake_word_, so the wait cannot miss one.
   std::shared_ptr<const SourceList> sources;
   std::vector<EventSource::Watch> watches; // keeps the words alive while asleep
   std::array<detail::FutexWait, detail::kMaxFutexWaits> waits;
   std::size_t count = 1;
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (!queue_.empty() || !running.load(std::memory_order_relaxed)) {
+    if (!queue_.empty() || wake_count() != seen) {
       return;
     }
-    waits[0] = {&wake_word_, wake_word_.load(std::memory_order_relaxed)};
+    waits[0] = {&wake_word_, seen};
     sources = sources_;
     ++sleepers_;
   }
@@ -202,12 +201,8 @@ void Broker::wait_for_work(std::chrono::steady_clock::time_point deadline,
   --sleepers_;
 }
 
-void Broker::wake_waiters() {
-  {
-    // Under the mutex, so a waiter sees the new value or is already asleep.
-    std::lock_guard<std::mutex> lock(mutex_);
-    wake_word_.fetch_add(1, std::memory_order_release);
-  }
+void Broker::wake_waiters() noexcept {
+  wake_word_.fetch_add(1, std::memory_order_release);
   detail::futex_wake_shared(wake_word_);
 }
 

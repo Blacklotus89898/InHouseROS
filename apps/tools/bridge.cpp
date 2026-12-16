@@ -3,6 +3,7 @@
 #include <ihrs/core/context.hpp>
 #include <ihrs/core/executor.hpp>
 
+#include <csignal>
 #include <cstring>
 #include <functional>
 #include <iostream>
@@ -29,6 +30,8 @@ struct Odometry {
 struct Text64 {
     char text[64]{};
 };
+
+ihrs::core::Executor* g_executor = nullptr; // for the signal handler
 
 using AnyEndpoint = std::shared_ptr<void>; // type-erased, deleter retained
 
@@ -187,6 +190,13 @@ int main(int argc, char** argv) {
 
     std::cout << "[bridge] running (Ctrl+C to exit)\n";
     ihrs::core::Executor exec(ctx);
-    exec.spin(static_cast<double>(spin_hz)); // blocks until stop()/SIGINT kills us
+    g_executor = &exec;
+    for (const int signal : {SIGINT, SIGTERM}) { // return from main, so segments are removed
+        std::signal(signal, [](int) { g_executor->stop(); });
+    }
+    exec.spin(static_cast<double>(spin_hz));
+    for (const int signal : {SIGINT, SIGTERM}) {
+        std::signal(signal, SIG_DFL);
+    }
     return 0;
 }
