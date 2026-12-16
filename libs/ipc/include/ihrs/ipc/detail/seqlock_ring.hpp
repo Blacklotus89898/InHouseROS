@@ -184,11 +184,13 @@ struct RuntimeSize {
 template <typename Size>
 class ByteRingReader {
 public:
-    explicit ByteRingReader(const void* mem, Size size = {}) noexcept
+    /// `capacity` and `size` are the caller's checked copies: the header is
+    /// shared memory and may change, so the reader never reads them from there.
+    ByteRingReader(const void* mem, std::uint64_t capacity, Size size) noexcept
         : size_(size),
           header_(static_cast<const RingHeader*>(mem)),
           slots_(static_cast<const std::byte*>(mem) + sizeof(RingHeader)),
-          mask_(header_->capacity - 1),
+          mask_(capacity - 1),
           next_(header_->published.load(std::memory_order_acquire) + 1) {}
 
     /// `out` has room for one element.
@@ -216,6 +218,9 @@ public:
     [[nodiscard]] bool has_new() const noexcept {
         return header_->published.load(std::memory_order_acquire) >= next_;
     }
+
+    [[nodiscard]] std::size_t element_size() const noexcept { return size_.bytes(); }
+    [[nodiscard]] std::uint64_t capacity() const noexcept { return mask_ + 1; }
 
     /// Samples overwritten before this reader got to them.
     [[nodiscard]] std::uint64_t dropped() const noexcept { return dropped_; }
@@ -261,7 +266,8 @@ class RingReader : public ByteRingReader<FixedSize<sizeof(T)>> {
     using Base = ByteRingReader<FixedSize<sizeof(T)>>;
 
 public:
-    explicit RingReader(const void* mem) noexcept : Base(mem) {}
+    explicit RingReader(const void* mem) noexcept
+        : Base(mem, static_cast<const RingHeader*>(mem)->capacity, {}) {}
 
     [[nodiscard]] ReadResult try_read(T& out) noexcept {
         return Base::try_read(reinterpret_cast<std::byte*>(&out));
