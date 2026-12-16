@@ -1,4 +1,5 @@
 #include <ihrs/bridge/shm_bridge.hpp>
+#include <ihrs/bridge/shm_ring_bridge.hpp>
 #include <ihrs/bridge/udp_bridge.hpp>
 #include <ihrs/core/context.hpp>
 #include <ihrs/core/executor.hpp>
@@ -8,6 +9,9 @@
 #include <gtest/gtest.h>
 #include <atomic>
 #include <chrono>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -183,4 +187,113 @@ TEST(UdpBridgeTest, LargePayloadThroughUdpLoopback) {
 
     EXPECT_EQ(max_seq.load(), 5);
     EXPECT_TRUE(blob_ok.load());
+}
+
+// --- Ring-backed shared memory ------------------------------------------------
+
+namespace {
+
+/// Polls `ready` for up to five seconds.
+template <typename F>
+bool eventually(F ready) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!ready()) {
+        if (std::chrono::steady_clock::now() > deadline) {
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return true;
+}
+
+} // namespace
+
+// Unlike the latest-value bridge, a burst within the depth arrives complete.
+TEST(ShmRingBridgeTest, BurstCrossesSinkAndSourceWithoutLoss) {
+    core::Context tx;
+    core::Context rx;
+    auto out = tx.create_node("out");
+    auto in = rx.create_node("in");
+
+    bridge::ShmRingTopicSink<Sample> sink(out, "/s", "/ihrs_test_ring_burst",
+                                          core::QoS{}.with_depth(64));
+    bridge::ShmRingTopicSource<Sample> source(in, "/s", "/ihrs_test_ring_burst");
+
+    std::mutex mutex;
+    std::vector<int> seen;
+    auto sub = in.create_subscriber<Sample>("/s", [&](const Sample& s) {
+        std::lock_guard<std::mutex> lock(mutex);
+        seen.push_back(s.seq);
+    });
+    Spinner spin_tx(tx);
+    Spinner spin_rx(rx);
+
+    auto pub = out.create_publisher<Sample>("/s");
+    std::vector<int> expected;
+    for (int i = 1; i <= 50; ++i) {
+        pub->publish(Sample{0.0, i});
+        expected.push_back(i);
+    }
+    EXPECT_TRUE(eventually([&] {
+        std::lock_guard<std::mutex> lock(mutex);
+        return seen.size() == 50;
+    }));
+    std::lock_guard<std::mutex> lock(mutex);
+    EXPECT_EQ(seen, expected);
+    EXPECT_EQ(source.dropped(), 0u);
+}
+
+TEST(ShmRingBridgeTest, DepthBoundsTheQueue) {
+    core::Context ctx;
+    auto node = ctx.create_node("n");
+    bridge::ShmRingTopicSink<Sample> sink(node, "/s", "/ihrs_test_ring_depth",
+                                          core::QoS{}.with_depth(5)); // rounds up to 8
+    ipc::ShmRingSubscriber<Sample> reader("/ihrs_test_ring_depth");
+    auto pub = node.create_publisher<Sample>("/s");
+    Sample out;
+
+    for (int i = 1; i <= 8; ++i) {
+        pub->publish(Sample{0.0, i});
+    }
+    ctx.broker().spinOnce();
+    for (int i = 1; i <= 8; ++i) {
+        ASSERT_EQ(reader.receive(out, std::chrono::milliseconds(0)), ipc::Recv::Got);
+        EXPECT_EQ(out.seq, i);
+    }
+
+    for (int i = 9; i <= 17; ++i) { // nine: one more than fits
+        pub->publish(Sample{0.0, i});
+    }
+    ctx.broker().spinOnce();
+    ASSERT_EQ(reader.receive(out, std::chrono::milliseconds(0)), ipc::Recv::Overwritten);
+    EXPECT_EQ(out.seq, 17);
+}
+
+TEST(ShmRingBridgeTest, SourceFollowsARestartedPublisher) {
+    core::Context ctx;
+    auto node = ctx.create_node("n");
+    const std::string segment = "/ihrs_test_ring_restart";
+
+    auto writer = std::make_unique<ipc::ShmRingPublisher<Sample>>(segment, 8);
+    bridge::ShmRingTopicSource<Sample> source(node, "/s", segment);
+    std::atomic<int> last{0};
+    auto sub = node.create_subscriber<Sample>("/s", [&](const Sample& s) { last = s.seq; });
+    Spinner spinner(ctx);
+
+    writer->publish(Sample{0.0, 1});
+    ASSERT_TRUE(eventually([&] { return last == 1; }));
+
+    writer.reset();
+    writer = std::make_unique<ipc::ShmRingPublisher<Sample>>(segment, 8);
+    EXPECT_TRUE(eventually([&] {
+        writer->publish(Sample{0.0, 2}); // repeated: the source may not be attached yet
+        return last == 2;
+    }));
+}
+
+TEST(ShmRingBridgeTest, SourceWithoutSegmentThrows) {
+    core::Context ctx;
+    auto node = ctx.create_node("n");
+    EXPECT_THROW(bridge::ShmRingTopicSource<Sample>(node, "/s", "/ihrs_test_ring_missing"),
+                 std::runtime_error);
 }

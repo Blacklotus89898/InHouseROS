@@ -1,7 +1,8 @@
-# Design: SHM v2 ring buffer
+# Design: shared-memory ring buffer
 
-Status: proposed, not implemented. Decision record:
-[ADR 0010](../adr/0010-shm-ring-buffer.md). Order of work: [roadmap](../roadmap.md).
+Status: implemented in `ihrs/ipc/shm_ring.hpp`. Decision record:
+[ADR 0010](../adr/0010-shm-ring-buffer.md). Measurements:
+[benchmarks](../benchmarks.md).
 
 ## Goal
 
@@ -13,40 +14,25 @@ Cross-process topics that behave like a short queue instead of a polled variable
 - a reader knows how many samples it missed;
 - a reader can tell that the publisher died.
 
-```cpp
-ShmRingPublisher<Imu> pub("/imu_ring", /*capacity=*/256); // power of two
-pub.publish(sample);
+Non-goals: several publishers on one ring, samples for late joiners, a stable
+cross-compiler format, and platforms other than Linux.
 
-ShmRingSubscriber<Imu> sub("/imu_ring");
-switch (sub.receive(sample, 10ms)) {
-    case Recv::Got:          break; // next sample in order
-    case Recv::Overwritten:  break; // newest sample; older ones were lost
-    case Recv::Empty:        break; // timeout, nothing new
-    case Recv::Disconnected: break; // timeout, and the publisher is gone
-}
-```
-
-Non-goals: several readers on one ring, a stable on-disk or cross-compiler
-format, and platforms other than Linux.
-
-## Segment layout
+## Layout
 
 ```
-Header (cache-line aligned)
+RingHeader
   magic, version, element_size, capacity   checked on attach; mismatch throws
-  publisher_pid, publisher_start_time      identifies the publisher process
   atomic<bool>     initialized
   atomic<uint64_t> published               samples published so far
-  atomic<uint32_t> wake                    futex word
+  atomic<uint32_t> wake                    low 32 bits of published; futex word
 
-slots[capacity] (each padded to a cache line)
+RingSlot[capacity], each aligned to a cache line
   atomic<uint64_t> seq
-  atomic<uint64_t> timestamp_ns
   atomic<uint64_t> words[(sizeof(T) + 7) / 8]
 ```
 
-The payload is stored as atomic words because the reader may copy a slot while
-the writer changes it. With a plain `T` that is a data race, which is undefined
+The payload is stored as atomic words because a reader may copy a slot while the
+writer changes it. With a plain `T` that is a data race, which is undefined
 behaviour even if the copy is thrown away afterwards.
 
 The futex word is separate because futexes are 32-bit and `published` is 64-bit.
@@ -58,64 +44,59 @@ with `seq == 2n` holds sample `n`; an odd `seq` means the writer is inside it.
 
 Writer, for sample `n`:
 
-1. `seq.store(2n - 1, relaxed)`, then `atomic_thread_fence(release)`
-2. store the timestamp and payload words, relaxed
+1. `seq.store(2n - 1, relaxed)`
+2. store each payload word, **release**
 3. `seq.store(2n, release)`
-4. `published.store(n, release)`
-5. `wake.fetch_add(1, release)`, then `futex(FUTEX_WAKE)`
+4. `published.store(n, release)`, `wake.store(n, release)`, `futex(FUTEX_WAKE)`
 
 Reader, expecting sample `n`:
 
 1. `w = wake.load(acquire)`
-2. `p = published.load(acquire)`. If `p < n`, `futex(FUTEX_WAIT, w)` with the time
-   left, then go to 1. On timeout return `Empty` or `Disconnected`.
-3. `s = seq.load(acquire)`. If `s != 2n`, the sample is lost: go to 6.
-4. copy the words, relaxed, then `atomic_thread_fence(acquire)`
-5. if `seq.load(relaxed)` is still `2n`, return `Got`
-6. set `n` to the newest published sample, add the skipped count to `dropped`,
-   and retry from 3. Return `Overwritten` on success.
+2. if `published.load(acquire) < n`, sleep with `futex(FUTEX_WAIT, w)` and go to 1
+3. if `seq.load(acquire) != 2n`, the sample is lost: go to 6
+4. load each payload word, **acquire**
+5. if `seq.load(relaxed)` is still `2n`, the sample is good
+6. otherwise set `n` to the newest sample, count the skipped ones, retry from 3
 
-Loading `wake` before `published` prevents a lost wake-up: if the writer publishes
-in between, the futex value has changed and the wait returns at once.
+**Why a torn sample cannot pass.** Suppose step 4 reads a word written for a later
+sample. That word was stored with release after the odd `seq` of the later sample,
+and loaded with acquire, so the reader's second look at `seq` in step 5 must see
+that odd value or something newer. It is not `2n`, and the copy is rejected.
 
-Step 1 of the writer is what makes this safe. Without the odd marker, a slot keeps
-its old, valid-looking `seq` while new payload bytes are written, and the reader's
-second check passes on torn data. An earlier version of this plan had that bug.
+**Why no wake-up is lost.** The reader loads `wake` before it checks for data. If the
+writer publishes in between, `wake` no longer equals `w` and the wait returns at once.
+
+**Many readers.** Readers never write to the ring. Each keeps its own position in
+private memory and maps the segment read-only, so readers need no registration or
+clean-up and cannot disturb each other.
 
 ## Publisher liveness
 
-On timeout, the reader checks that `publisher_pid` is alive and still has the
-recorded start time (from `/proc/<pid>/stat`), which guards against pid reuse.
+The publisher holds an exclusive `flock()` on the segment for its lifetime. The
+kernel releases it when the process dies, however it dies. On timeout, a subscriber
+tries to take a shared lock: if that works, the publisher is gone.
 
-- A heartbeat updated by `publish()` cannot tell an idle publisher from a dead one
-  without an extra thread.
-- A robust mutex held for life reports the death of a *thread*, so it misfires when
+The same lock lets a restarted publisher replace the segment of a dead one, and stops
+a second publisher from taking over a live one.
+
+Rejected:
+
+- **Heartbeat field.** Cannot tell an idle publisher from a dead one without an
+  extra thread.
+- **Robust mutex held for life.** Reports the death of a *thread*, so it misfires when
   the constructing thread ends before the publisher does.
+- **Publisher pid.** Needs a guard against pid reuse and fails across containers.
 
-Limitation: the check does not work across containers with separate pid
-namespaces.
+Limit: a child created by `fork()` shares the lock, so a publisher that forks looks
+alive until the child exits or calls `exec()`.
 
-## Steps
+## Limits
 
-Each step lands with all presets green.
-
-| # | Step | Acceptance |
-| :- | :--- | :--- |
-| 1 | Ring core in plain memory, `detail/spsc_ring.hpp` | Two threads, 1M samples whose words must all match: no torn sample with a small capacity, and received + dropped = published |
-| 2 | Futex wrapper, placement in an `ShmSegment` | Foreign header rejected; no lost wake-up in a ping-pong test |
-| 3 | Public API and liveness | `Disconnected` after `SIGKILL` of a forked publisher; `Empty` for an idle one |
-| 4 | Bridge endpoints | `QoS::depth` sets the capacity; drop counts are exposed |
-| 5 | Benchmark against v1 | Better p99 latency than v1 at 1 and 10 kHz |
-
-## Risks
-
-- **ThreadSanitizer does not model `atomic_thread_fence`.** The payload words are
-  atomic, so no false race is expected, but TSan cannot prove the fences right
-  either. The word-matching test in step 1 covers that, and should also run on ARM.
-- **Copying word by word may be slower than `memcpy`** for large payloads. The
-  benchmark should include a size sweep.
-
-## Compatibility
-
-`GenericSHMPublisher<T>` and `GenericSHMSubscriber<T>` stay until the ring replaces
-them in the bridge; they are then removed in the API cleanup.
+- Only x86-64 has been tested. The argument above relies on the C++ memory model, not
+  on x86, but weaker hardware such as ARM could expose a mistake that x86 hides.
+- The subscriber copies each sample out. Large payloads would gain from reading in
+  place, as iceoryx2 does.
+- The header checks the element size, not the type: two structs of the same size are
+  not told apart.
+- After `Disconnected`, a new subscriber is needed. `ShmRingTopicSource` does this
+  by itself.

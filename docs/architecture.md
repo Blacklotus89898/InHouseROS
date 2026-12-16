@@ -277,8 +277,16 @@ replaced); subscribers skip the possibly-torn sample and wait for a fresh
 publish.
 
 Current limits: the segment stores only the latest message, nobody notices when a
-publisher is gone, and `run()` polls at a fixed rate. The proposed
-[ring buffer](design/shm-ring-buffer.md) addresses all three.
+publisher is gone, and `run()` polls at a fixed rate.
+
+### 4.3 Ring buffer (`ShmRingPublisher<T>` / `ShmRingSubscriber<T>`)
+
+The ring removes those limits. One publisher writes numbered samples into a ring of
+slots without locks; any number of subscribers read it through read-only mappings,
+each at its own position, and sleep on a futex when there is nothing new. A
+subscriber that falls behind gets the newest sample and a count of what it lost. The
+publisher's `flock()` on the segment shows whether it is alive. Details:
+[design](design/shm-ring-buffer.md), [ADR 0010](adr/0010-shm-ring-buffer.md).
 
 ## 5. Transport layer
 
@@ -345,6 +353,7 @@ flowchart LR
 | `core::Executor` | caller of `spin()` blocks; `stop()` from anywhere | atomic flag + condition variable |
 | `ipc::SharedMemory*` | one `run()` thread per process | process-shared `pthread_mutex_t` |
 | `ipc::GenericSHM<T>` | one `run()` thread per instance | process-shared `pthread_mutex_t` |
+| `ipc::ShmRing*<T>` | caller's thread; one per endpoint | lock-free; futex to sleep |
 | `transport::TCP/UDPReceiver` | dedicated `run()` thread | atomic flag; `shutdown()` unblocks syscalls |
 
 ## 8. Build and test infrastructure

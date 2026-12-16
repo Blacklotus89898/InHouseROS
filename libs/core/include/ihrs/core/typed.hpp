@@ -15,8 +15,8 @@ namespace ihrs::core {
 
 /// Quality-of-service options for typed endpoints.
 ///
-/// `depth` is stored but not enforced yet: in-process delivery uses the
-/// broker's global pending bound, and the bridges have no queue of their own.
+/// `depth` sets the capacity of shared-memory rings (ihrs::bridge). In-process
+/// delivery does not enforce it: it uses the broker's global pending bound.
 struct QoS {
     std::size_t depth = 1;
 
