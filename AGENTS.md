@@ -25,7 +25,8 @@ clang-format -i <files>              # .clang-format: LLVM-based, C++20, 100 col
 ```
 
 Presets: `debug`, `release`, `sanitize` (ASan/UBSan), `tsan` (ThreadSanitizer), `minimal`. Output: `build/<preset>/{bin,lib}`.
-CI (`.github/workflows/ci.yml`) builds debug/release/sanitize/tsan/minimal on Ubuntu and runs ctest.
+CI (`.github/workflows/ci.yml`) builds and tests every preset on Ubuntu
+with GCC, plus ARM64 (release, tsan) and Clang (release, sanitize).
 On Windows, build inside WSL (Ubuntu-22.04): POSIX SHM and pthreads are required.
 
 ## Layout

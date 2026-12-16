@@ -10,15 +10,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
+        compiler: [gcc]
         preset: [debug, release, sanitize, tsan, minimal]
-    runs-on: ubuntu-latest
+        include: # each differs from the above in os or compiler, so it adds a job
+          - { os: ubuntu-24.04-arm, compiler: gcc, preset: release }
+          - { os: ubuntu-24.04-arm, compiler: gcc, preset: tsan }
+          - { os: ubuntu-latest, compiler: clang, preset: release }
+          - { os: ubuntu-latest, compiler: clang, preset: sanitize }
+    name: ${{ matrix.preset }} (${{ matrix.compiler }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    env:
+      CC: ${{ matrix.compiler }}
+      CXX: ${{ matrix.compiler == 'clang' && 'clang++' || 'g++' }}
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
 
       - name: Install toolchain deps
-        run: sudo apt-get update && sudo apt-get install -y build-essential cmake libsdl2-dev
+        run: sudo apt-get update && sudo apt-get install -y build-essential clang cmake libsdl2-dev
 
       - name: Lower ASLR entropy for TSan (ubuntu-24.04 runners)
         if: matrix.preset == 'tsan'
@@ -34,3 +45,11 @@ jobs:
         env:
           TSAN_OPTIONS: halt_on_error=1
         run: ctest --preset ${{ matrix.preset }} --output-on-failure
+
+      # ARM reorders memory accesses that x86 keeps in order. A mistake in the
+      # ring's protocol would show only now and then, so try many times.
+      - name: Repeat the ring tests (ARM)
+        if: matrix.os == 'ubuntu-24.04-arm'
+        env:
+          TSAN_OPTIONS: halt_on_error=1
+        run: ctest --preset ${{ matrix.preset }} -R Ring --repeat until-fail:50
