@@ -31,8 +31,8 @@ struct Payload {
 TEST(GenericShmTest, PublisherSubscriberRoundTrip) {
   const std::string shm_name = "/ihrs_test_" + std::to_string(::getpid());
 
-  std::atomic<int> received{0};
   std::atomic<int> last_counter{-1};
+  std::atomic<bool> in_order{true};
 
   GenericSHMPublisher<Payload> pub(
       shm_name.c_str(), sizeof(Payload) + 256,
@@ -44,8 +44,10 @@ TEST(GenericShmTest, PublisherSubscriberRoundTrip) {
   GenericSHMSubscriber<Payload> sub(
       shm_name.c_str(), sizeof(Payload) + 256,
       [&](const Payload& p) {
+        if (p.counter < last_counter.load()) {
+          in_order = false;
+        }
         last_counter.store(p.counter);
-        ++received;
       },
       200);
 
@@ -53,7 +55,7 @@ TEST(GenericShmTest, PublisherSubscriberRoundTrip) {
   std::thread sub_thread([&] { sub.run(); });
 
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-  while (received.load() < 5 && std::chrono::steady_clock::now() < deadline) {
+  while (last_counter.load() < 4 && std::chrono::steady_clock::now() < deadline) {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
 
@@ -62,9 +64,9 @@ TEST(GenericShmTest, PublisherSubscriberRoundTrip) {
   pub_thread.join();
   sub_thread.join();
 
-  EXPECT_GE(received.load(), 5);
-  // Subscriber observes monotonically increasing counter values.
+  // Polling may read a sample twice or skip one, but never goes back.
   EXPECT_GE(last_counter.load(), 4);
+  EXPECT_TRUE(in_order.load());
 }
 
 TEST(GenericShmTest, StopReturnsPromptly) {
