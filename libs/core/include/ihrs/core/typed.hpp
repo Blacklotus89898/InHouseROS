@@ -15,9 +15,8 @@ namespace ihrs::core {
 
 /// Quality-of-service options for typed endpoints.
 ///
-/// Stage 2 scope: `depth` bounds queueing wherever the delivery path has a
-/// real queue (bridge/SHM/net). In-process delivery inherits the broker's
-/// global pending bound; per-subscription local queues are not implemented.
+/// `depth` is stored but not enforced yet: in-process delivery uses the
+/// broker's global pending bound, and the bridges have no queue of their own.
 struct QoS {
     std::size_t depth = 1;
 

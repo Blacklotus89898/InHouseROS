@@ -57,9 +57,9 @@
       "displayName": "Release, no optional deps",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "IHIRS_BUILD_EXAMPLES": "OFF",
-        "IHIRS_BUILD_APPS": "OFF",
-        "IHIRS_WITH_ZMQ": "OFF"
+        "IHRS_BUILD_EXAMPLES": "OFF",
+        "IHRS_BUILD_APPS": "OFF",
+        "IHRS_WITH_ZMQ": "OFF"
       }
     }
   ],

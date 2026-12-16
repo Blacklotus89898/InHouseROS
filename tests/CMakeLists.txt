@@ -1,3 +1,5 @@
+include(GoogleTest)
+
 # Core middleware tests
 add_executable(ihrs_core_tests
     core/test_broker.cpp
@@ -29,3 +31,11 @@ add_executable(ihrs_bridge_tests
 )
 target_link_libraries(ihrs_bridge_tests PRIVATE ihrs::bridge GTest::gtest_main)
 gtest_discover_tests(ihrs_bridge_tests TIMEOUT 60)
+
+# Algorithm library tests
+add_executable(ihrs_algo_tests
+    algo/test_math.cpp
+    algo/test_pid.cpp
+)
+target_link_libraries(ihrs_algo_tests PRIVATE ihrs::algo GTest::gtest_main)
+gtest_discover_tests(ihrs_algo_tests TIMEOUT 60)

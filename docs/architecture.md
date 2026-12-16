@@ -4,8 +4,8 @@ This document describes the system architecture of InHouseROS **as it is
 today**: how the libraries relate, how data flows, and what the threading
 and memory models are.
 
-> For a critical assessment and where the design should go next, see
-> [`architecture_evolution.md`](architecture_evolution.md).
+> For the reasons behind the design, see the [decision records](adr/README.md);
+> for planned work, the [roadmap](roadmap.md).
 
 > All diagrams are [Mermaid](https://mermaid.js.org/) and render on GitHub and in
 > most Markdown viewers.
@@ -34,12 +34,12 @@ flowchart LR
 
     subgraph CONSUMERS["Consumers"]
         NODES["Robot nodes"]
-        TOOLS["Operator tools\n(topic_viewer)"]
+        TOOLS["Operator tools\n(bridge)"]
         FLEET["Fleet / browser clients"]
     end
 
     SENS -- "high-rate state" --> IPC
-    IPC -- "zero-copy samples" --> CORE
+    IPC -- "latest sample" --> CORE
     CORE --> ALGO
     ALGO -- "commands" --> ACT
     CORE <--> TRANSPORT
@@ -51,14 +51,14 @@ flowchart LR
 ## 2. Library layering
 
 Dependencies point strictly downward. Nothing in `ipc` or `transport` knows
-about `core`; the bridge between middleware and transports happens in
-applications (today) or in a future bridge node (see roadmap).
+about `core`; `ihrs::bridge` is the only library that combines them.
 
 ```mermaid
 flowchart TD
     APPS["apps\n(demo nodes, bridges, tools)"]
 
     subgraph LIBS["Libraries"]
+        BRIDGE["ihrs::bridge\ntopics to SHM and UDP"]
         CORE["ihrs::core\nin-process pub/sub middleware"]
         IPC["ihrs::ipc\nPOSIX shared memory"]
         TRANSPORT["ihrs::transport\nsockets (TCP/UDP),\noptional ZMQ/MQTT/WebRTC"]
@@ -67,6 +67,10 @@ flowchart TD
 
     STDLIB["C++20 standard library\npthreads, POSIX shm"]
 
+    APPS --> BRIDGE
+    BRIDGE --> CORE
+    BRIDGE --> IPC
+    BRIDGE --> TRANSPORT
     APPS --> CORE
     APPS --> IPC
     APPS --> TRANSPORT
@@ -97,7 +101,7 @@ classDiagram
         +pendingCount() size_t
         +droppedCount() size_t
         -subscribers_ : map
-        -queue_ : vector of tasks
+        -queue_ : deque of tasks
         -max_pending_ : size_t
     }
 
@@ -115,6 +119,7 @@ classDiagram
     class Executor {
         +addNode(Node*) void
         +spin(hz) void
+        +addTimer(period, cb) TimerId
         +stop() void
     }
 
@@ -168,7 +173,8 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    A["cycle start\n(t0 = steady_clock::now)"] --> B["Broker::spinOnce()\ndispatch messages"]
+    A["cycle start\n(t0 = steady_clock::now)"] --> T["run due timers"]
+    T --> B["Broker::spinOnce()\ndispatch messages"]
     B --> C["Node::onUpdate(dt)\nfor every node"]
     C --> D{"wait_until(t0 + period)\nCV-wait, exits early on stop()"}
     D -- "running" --> A
@@ -176,10 +182,10 @@ flowchart LR
 ```
 
 `stop()` takes the mutex, flips an atomic flag, and notifies the condition
-variable, so a 1 Hz loop stops within microseconds instead of sleeping a full
-cycle. `spin()` must not be stopped from its own thread (see the class docs).
+variable, so a 1 Hz loop stops at once instead of sleeping a full cycle. It can
+be called from any thread, including from inside a callback.
 
-### 3.4 Typed topic API and bridges (Stage 2)
+### 3.4 Typed topic API and bridges
 
 The typed layer is a thin wrapper over the broker: `Pub<T>::publish(const T&)`
 wraps the payload in a type-tagged `TypedMessage<T>` and enqueues through the
@@ -200,7 +206,7 @@ flowchart LR
         SUB1 --> SHMSINK["ShmTopicSink
 latest-value"]
         SUB1 --> UDPSINK["UdpTopicSink
-framed datagrams"]
+one datagram per message"]
         BROKER --> SUBOUT["Sub&lt;Imu&gt; (/in)"]
     end
     SHMSINK --> SHM["/dev/shm segment"]
@@ -219,8 +225,9 @@ per-binary type registry (`--shm-out topic:segment:Type`,
 
 The first publisher for a name creates the segment (`shm_open` + `ftruncate`)
 and initializes a `PTHREAD_PROCESS_SHARED` mutex; it unlinks the segment on
-destruction. Subscribers attach read-write and wait for the `initialized`
-flag before reading.
+destruction. Subscribers attach read-write and wait, up to a timeout, for the
+segment to be sized and the `initialized` flag to be set
+([ADR 0003](adr/0003-shm-segment-attach-protocol.md)).
 
 ```mermaid
 flowchart LR
@@ -254,7 +261,7 @@ sequenceDiagram
     P->>P: shm_open(O_CREAT|O_EXCL), ftruncate,<br/>init process-shared mutex
     P->>P: initialized = true
     S->>S: shm_open(O_RDWR), mmap
-    S->>S: wait until initialized
+    S->>S: wait until initialized (bounded)
     loop at rate Hz until stop()
         P->>P: lock, memcpy payload, unlock
         S->>S: lock, memcpy payload, unlock, callback(msg)
@@ -269,9 +276,9 @@ consistent, and recovers: publishers overwrite the payload (torn data is
 replaced); subscribers skip the possibly-torn sample and wait for a fresh
 publish.
 
-Remaining limitations (tracked in the roadmap): the protocol stores only
-the latest message (no queueing, no liveness tracking) and `run()` polls
-rather than using condition variables on the shared mutex.
+Current limits: the segment stores only the latest message, nobody notices when a
+publisher is gone, and `run()` polls at a fixed rate. The proposed
+[ring buffer](design/shm-ring-buffer.md) addresses all three.
 
 ## 5. Transport layer
 
@@ -310,7 +317,7 @@ frame the payload at the application layer), UDP is datagram-oriented (each
 `send()` is one datagram, silently dropped under loss).
 
 Optional transports (ZeroMQ, MQTT, WebRTC) are compiled only when their
-dependencies are found; see the main README for the dependency matrix.
+dependencies are found; see the [guide](guides/optional-transports.md).
 
 ## 6. Algorithm library (`ihrs::algo`)
 
@@ -344,16 +351,16 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    PRESETS["CMakePresets.json\ndebug / release / sanitize / minimal"] --> CFG["cmake --preset &lt;name&gt;"]
+    PRESETS["CMakePresets.json\ndebug / release / sanitize / tsan / minimal"] --> CFG["cmake --preset &lt;name&gt;"]
     CFG --> GEN["Generate build/&lt;name&gt;/"]
     GEN --> BUILD["cmake --build --preset &lt;name&gt;"]
-    BUILD --> LIBS["libihrs_core, libihrs_ipc,\nlibihrs_transport, libihrs_algo"]
+    BUILD --> LIBS["libihrs_core, libihrs_ipc,\nlibihrs_transport, libihrs_algo\n(ihrs::bridge is header-only)"]
     BUILD --> BINS["bin/: apps, examples, tools"]
-    BUILD --> TESTS["ihrs_core_tests, ihrs_ipc_tests,\nihrs_transport_tests, ihrs_algo_tests"]
-    TESTS --> CTEST["ctest --preset &lt;name&gt;\n22 tests"]
+    BUILD --> TESTS["ihrs_core_tests, ihrs_ipc_tests,\nihrs_transport_tests, ihrs_bridge_tests,\nihrs_algo_tests"]
+    TESTS --> CTEST["ctest --preset &lt;name&gt;"]
 ```
 
-Warning policy: new middleware code builds with the strict profile
+Warning policy (`cmake/IhrsWarnings.cmake`): new middleware code builds with the strict profile
 (`ihrs_warnings`: conversion + old-style-cast checks); the large imported
 `ihrs::algo` codebase builds with `ihrs_warnings_legacy` (`-Wall -Wextra
 -Wpedantic -Wshadow`) until it is modernized.

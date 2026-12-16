@@ -10,8 +10,8 @@
 
 namespace ihrs::transport {
 
-WebRTCCaller::WebRTCCaller(const std::string& serverIp, int port)
-    : serverIp(serverIp), port(port), connected(false), dataChannelReady(false), offerReady(false), answerSet(false) {}
+WebRTCCaller::WebRTCCaller(const std::string& server_ip, int signaling_port)
+    : serverIp(server_ip), port(signaling_port), connected(false), dataChannelReady(false), offerReady(false), answerSet(false) {}
 
 void WebRTCCaller::start() {
     rtc::InitLogger(rtc::LogLevel::Info);

@@ -31,9 +31,10 @@ libs/algo/
 ├── include/ihrs/algo/   # PUBLIC API (one folder per module)
 ├── src/                 # Implementation
 ├── examples/            # Standalone demos (many with SDL2 visualization)
-├── tests/               # GoogleTest unit tests
 └── third_party/Eigen/   # Eigen (git submodule)
 ```
+
+Tests are in `tests/algo/` at the repository root.
 
 ## Building
 
@@ -46,8 +47,8 @@ cmake --build --preset debug -j
 ctest --preset debug
 ```
 
-Standalone use: add this directory with `add_subdirectory` and link `ihrs::algo`
-(needs the Eigen submodule at `third_party/Eigen`).
+It cannot be built on its own yet: it uses the warning profiles and options of the
+root project.
 
 ## Examples
 

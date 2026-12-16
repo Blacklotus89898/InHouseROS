@@ -1,7 +1,7 @@
 # ihrs::transport - pluggable transports over a common PacketSender interface
 #
 # Always built: TCP / UDP (POSIX sockets, header PacketSender interface)
-# Optional:     ZeroMQ (IHIRS_WITH_ZMQ), MQTT (IHIRS_WITH_MQTT), WebRTC (IHIRS_WITH_WEBRTC)
+# Optional:     WebRTC (IHRS_WITH_WEBRTC) as ihrs::transport_webrtc
 
 set(IHRS_TRANSPORT_SOURCES
     src/tcp_sender.cpp
@@ -16,10 +16,17 @@ add_library(ihrs::transport ALIAS ihrs_transport)
 target_include_directories(ihrs_transport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(ihrs_transport PUBLIC Threads::Threads ihrs_warnings)
 
-if(IHIRS_WITH_ZMQ)
-  find_path(CPPZMQ_INCLUDE_DIR zmq.hpp)
-  find_library(ZMQ_LIBRARY NAMES zmq)
-  if(NOT (CPPZMQ_INCLUDE_DIR AND ZMQ_LIBRARY))
-    message(WARNING "IHIRS_WITH_ZMQ is ON but cppzmq/libzmq were not found; ZeroMQ demo apps disabled")
+# WebRTC data channels live in their own target so ihrs::transport never pulls
+# in libdatachannel. ZeroMQ and MQTT have no library wrapper yet, only demos.
+if(IHRS_WITH_WEBRTC)
+  find_package(LibDataChannel QUIET)
+  if(LibDataChannel_FOUND)
+    add_library(ihrs_transport_webrtc src/webrtc_caller.cpp src/webrtc_callee.cpp)
+    add_library(ihrs::transport_webrtc ALIAS ihrs_transport_webrtc)
+    target_include_directories(ihrs_transport_webrtc PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(ihrs_transport_webrtc
+      PUBLIC LibDataChannel::LibDataChannel Threads::Threads ihrs_warnings_legacy)
+  else()
+    message(WARNING "IHRS_WITH_WEBRTC is ON but LibDataChannel was not found; WebRTC disabled")
   endif()
 endif()

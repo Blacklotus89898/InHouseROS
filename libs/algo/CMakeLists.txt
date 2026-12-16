@@ -3,10 +3,6 @@
 
 add_subdirectory(src)
 
-if(IHIRS_BUILD_EXAMPLES)
+if(IHRS_BUILD_EXAMPLES)
   add_subdirectory(examples)
-endif()
-
-if(IHIRS_BUILD_TESTS)
-  add_subdirectory(tests)
 endif()

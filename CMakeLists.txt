@@ -22,36 +22,14 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 # ---------------------------------------------------------------------------
 # Options
 # ---------------------------------------------------------------------------
-option(IHIRS_BUILD_EXAMPLES "Build library examples" ON)
-option(IHIRS_BUILD_APPS     "Build applications and tools" ON)
-option(IHIRS_BUILD_TESTS    "Build unit tests" ON)
-option(IHIRS_WITH_ZMQ       "Enable ZeroMQ transport" ON)
-option(IHIRS_WITH_MQTT      "Enable MQTT transport" OFF)
-option(IHIRS_WITH_WEBRTC    "Enable WebRTC transport" OFF)
+option(IHRS_BUILD_EXAMPLES "Build library examples" ON)
+option(IHRS_BUILD_APPS     "Build applications and tools" ON)
+option(IHRS_BUILD_TESTS    "Build unit tests" ON)
+option(IHRS_WITH_ZMQ       "Enable ZeroMQ transport" ON)
+option(IHRS_WITH_MQTT      "Enable MQTT transport" OFF)
+option(IHRS_WITH_WEBRTC    "Enable WebRTC transport" OFF)
 
-# ---------------------------------------------------------------------------
-# Shared compile warnings applied to all first-party targets
-# ---------------------------------------------------------------------------
-add_library(ihrs_warnings INTERFACE)
-if(MSVC)
-  target_compile_options(ihrs_warnings INTERFACE /W4 /permissive-)
-else()
-  target_compile_options(ihrs_warnings INTERFACE
-    -Wall -Wextra -Wpedantic -Wshadow -Wnon-virtual-dtor -Wold-style-cast
-    -Wcast-align -Woverloaded-virtual -Wconversion -Wsign-conversion
-  )
-endif()
-
-# Relaxed profile for large pre-existing code bases being modernized gradually
-# (keeps -Wall/-Wextra/-Wpedantic/-Wshadow, drops pedantic conversion checks)
-add_library(ihrs_warnings_legacy INTERFACE)
-if(MSVC)
-  target_compile_options(ihrs_warnings_legacy INTERFACE /W3)
-else()
-  target_compile_options(ihrs_warnings_legacy INTERFACE
-    -Wall -Wextra -Wpedantic -Wshadow -Wnon-virtual-dtor
-  )
-endif()
+include(IhrsWarnings)
 
 # ---------------------------------------------------------------------------
 # Dependencies
@@ -59,7 +37,7 @@ endif()
 find_package(Threads REQUIRED)
 
 # Must precede all add_subdirectory() calls so CTest wiring is generated
-if(IHIRS_BUILD_TESTS)
+if(IHRS_BUILD_TESTS)
   enable_testing()
   include(FetchContent)
   FetchContent_Declare(
@@ -83,10 +61,10 @@ add_subdirectory(libs/algo)
 # ---------------------------------------------------------------------------
 # Applications & tests
 # ---------------------------------------------------------------------------
-if(IHIRS_BUILD_APPS)
+if(IHRS_BUILD_APPS)
   add_subdirectory(apps)
 endif()
 
-if(IHIRS_BUILD_TESTS)
+if(IHRS_BUILD_TESTS)
   add_subdirectory(tests)
 endif()
