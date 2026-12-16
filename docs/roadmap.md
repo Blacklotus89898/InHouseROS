@@ -8,14 +8,16 @@ The only list of planned work. Decisions are in [`adr/`](adr/README.md).
 - [x] Typed topics with compile-time payload checks
 - [x] Shared-memory pub/sub with crash recovery
 - [x] Lock-free shared-memory ring buffer ([design](design/shm-ring-buffer.md))
-- [x] Benchmarks, with iceoryx2 for comparison ([results](benchmarks.md))
+- [x] Benchmarks, with iceoryx2 and ROS 2 for comparison ([results](benchmarks.md))
 - [x] TCP and UDP transports with stoppable receivers
 - [x] Bridge between topics, shared memory and UDP
 - [x] CI with AddressSanitizer, UBSan and ThreadSanitizer
 
 ## Next, in order
 
-1. [ ] **ROS 2 benchmark**, with the same method as the existing ones.
+1. [ ] **Event-driven executor.** Wake when a message is queued instead of at the next
+   tick. The tick costs about 0.5 ms at 1 kHz, far more than any transport
+   ([benchmarks](benchmarks.md)).
 2. [ ] **Topic discovery and an `ihrs topic` command** to list and echo topics
    from another process.
 3. [ ] **API cleanup.** Remove the string shared-memory classes and the untyped
