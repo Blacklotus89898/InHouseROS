@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -97,7 +99,15 @@ public:
 
 private:
   Broker() = default;
-  friend class Context; // only Context may construct a broker
+  friend class Context;  // only Context may construct a broker
+  friend class Executor; // sleeps on the queue
+
+  /// Blocks until a task is pending, `running` is false or `deadline` passes.
+  void waitForWork(std::chrono::steady_clock::time_point deadline,
+                   const std::atomic<bool>& running);
+
+  /// Makes every waitForWork() check its `running` flag again.
+  void wakeWaiters();
 
   /// Shared between the subscriber list and queued tasks; `alive` is
   /// cleared on unsubscribe so stale queued tasks are skipped.
@@ -120,6 +130,7 @@ private:
   };
 
   mutable std::mutex mutex_;
+  std::condition_variable work_cv_; // with mutex_: queue_ grew, or wakeWaiters()
   std::unordered_map<std::string, std::vector<SubscriptionPtr>> subscribers_;
   std::deque<Task> queue_;
   std::unordered_map<std::string, TypeBinding> type_bindings_;

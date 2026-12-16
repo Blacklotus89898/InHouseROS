@@ -67,27 +67,29 @@ void Executor::spin(double hz) {
     const auto period = std::chrono::duration_cast<clock::duration>(
         std::chrono::duration<double>(hz > 0.0 ? 1.0 / hz : 0.0));
 
+    auto next_cycle = clock::now();
     while (running_.load(std::memory_order_relaxed)) {
-        const auto cycle_start = clock::now();
-
-        runTimers(cycle_start);
-        broker_.spinOnce();
-        for (Node* node : nodes_) {
-            node->onUpdate(std::chrono::duration<double>(period).count());
+        const auto now = clock::now();
+        const bool cycle_due = now >= next_cycle;
+        if (cycle_due) {
+            next_cycle = now + period;
+            runTimers(now);
         }
-
-        std::unique_lock<std::mutex> lock(mutex_);
-        cv_.wait_until(lock, cycle_start + period,
-                       [this] { return !running_.load(std::memory_order_relaxed); });
+        // One batch only: messages that callbacks publish wait for the next
+        // pass, so they cannot hold up a cycle or stop().
+        broker_.spinOnce();
+        if (cycle_due) {
+            for (Node* node : nodes_) {
+                node->onUpdate(std::chrono::duration<double>(period).count());
+            }
+        }
+        broker_.waitForWork(next_cycle, running_);
     }
 }
 
 void Executor::stop() {
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        running_.store(false, std::memory_order_relaxed);
-    }
-    cv_.notify_all();
+    running_.store(false, std::memory_order_relaxed);
+    broker_.wakeWaiters();
 }
 
 } // namespace ihrs::core
