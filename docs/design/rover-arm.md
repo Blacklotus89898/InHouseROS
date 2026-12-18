@@ -153,8 +153,9 @@ and commands out), tested step by step without the simulator. Builder's choice w
 pickup is demo logic, so it does not go into InHouseROS).
 
 Triggers:
-- `/collect` (a `double`, so `ihrs topic pub /collect -1 --as f64 --segment /robot_collect` works): -1 nearest, else
-  that rock's id. Ignored while a pickup runs.
+- `/collect` (a `double`: -1 for the nearest rock, else a rock's id; from the terminal
+  `ihrs topic pub /collect -1 --as f64 --segment /robot_collect`). Ignored while a pickup
+  runs.
 - `--auto`: after each pickup, and whenever `/rocks` changes while driving, the nearest rock
   within 2 m of the current leg (from the rover to `/goal`), not collected and not failed
   twice, is collected.
