@@ -248,7 +248,8 @@ TEST(IhrsToolTest, PubExplainsBadValuesAndMissingFields) {
 
 namespace {
 
-/// Runs `ihrs <args>` and kills it with SIGKILL once `segment` exists.
+/// Runs `ihrs <args>`, kills it with SIGKILL once `segment` exists, and waits
+/// until the ring shows its publisher dead.
 void run_and_kill(const std::vector<std::string>& args, const std::string& segment) {
     const pid_t child = ::fork();
     ASSERT_GE(child, 0);
@@ -264,6 +265,13 @@ void run_and_kill(const std::vector<std::string>& args, const std::string& segme
     EXPECT_TRUE(wait_for_ring(segment));
     ::kill(child, SIGKILL);
     ::waitpid(child, nullptr, 0);
+    // The kernel may drop the dead process's lock a moment after waitpid()
+    // returns (seen under ThreadSanitizer, whose runtime adds a thread).
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    while (ihrs::ipc::inspect_ring(segment).value().publisher_alive &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(5ms);
+    }
 }
 
 } // namespace
