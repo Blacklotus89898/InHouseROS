@@ -7,7 +7,7 @@ Each executable is named after its source file and built to `build/<preset>/bin`
 | Program | What it does |
 | :--- | :--- |
 | `bridge` | Forwards topics between shared memory and UDP, set up from the command line (`bridge --help`) |
-| `ihrs` | Looks at the topics of other processes and publishes on them, see below |
+| `ihrs` | Looks at the topics of other processes, publishes on them, records and plays them back, see below |
 
 ### `ihrs topic`
 
@@ -56,6 +56,29 @@ $ ihrs topic pub /cmd_vel 0.5 -0.2 --as f64x2
 A ring has one publisher: `pub` refuses a topic whose publisher is alive, and takes over
 one whose publisher died, keeping its segment. A new topic gets the segment named after it,
 or `--segment`. Values follow `--as` in order and may be negative.
+
+### `ihrs bag`
+
+Records topics into a file, and publishes them again later with the same timing:
+
+```console
+$ ihrs bag record run.bag --for 30          # every topic; or name some: /odom /scan
+$ ihrs bag info run.bag
+run.bag: 8.1 s
+
+TOPIC          TYPE      BYTES  SAMPLES  HZ     SEGMENT
+/cmd_vel       Twist     16     402      49.7   /robot_cmd_vel
+/map           Map       6440   17       2.1    /robot_map
+/odom          Odom      48     1602     198.0  /robot_odom
+...
+$ ihrs bag play run.bag --rate 2 --loop     # twice as fast, again and again
+$ ihrs bag play run.bag --topic /odom       # only some topics
+```
+
+`record` also picks up topics that start, or start again, while it runs, and takes the
+latest sample of each topic when it joins, so that a map published rarely is not missed.
+`play` writes the rings the samples came from, so the subscribers that were listening read
+them as if the robot ran; it refuses topics whose publisher is alive.
 
 ## Demos
 

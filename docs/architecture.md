@@ -283,7 +283,10 @@ Details: [design](design/shm-ring-buffer.md), [ADR 0010](adr/0010-shm-ring-buffe
 `RawRingSubscriber` reads samples as bytes without knowing the type, and
 `RawRingPublisher` writes them. The [`ihrs topic`](../apps/README.md#ihrs-topic) command
 is built on these ([ADR 0013](adr/0013-find-topics-through-ring-headers.md),
-[ADR 0019](adr/0019-pub-writes-rings-from-the-command-line.md)).
+[ADR 0019](adr/0019-pub-writes-rings-from-the-command-line.md)), and so is
+[`ihrs bag`](../apps/README.md#ihrs-bag), which records the bytes of many rings with their
+arrival times into one file and writes them back to the same rings later
+([ADR 0022](adr/0022-record-rings-as-bytes.md)).
 
 ## 5. Transport layer
 
