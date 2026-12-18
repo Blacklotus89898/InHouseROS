@@ -1,6 +1,6 @@
 # 3D rover on hills: design
 
-Status: proposed, 2026-12-18. Step 5 of the revival plan (the arm and pick-and-place come after,
+Status: done, 2026-12-18 (demo PRs #6–#8). Step 5 of the revival plan (the arm and pick-and-place come after,
 in their own design).
 
 ## Why
