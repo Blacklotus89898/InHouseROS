@@ -34,6 +34,10 @@ The [demo robot](https://github.com/Blacklotus89898/ihrs-demo-robot) is a separa
 repository that uses the installed library. Its simulator, controller, planner and viewer
 are four programs that start in any order. Here the controller is killed with `kill -9`
 and started again.
+It also has a 3D rover on hills, simulated by MuJoCo, that maps the terrain with a lidar,
+plans around a ridge with four planners, and finds loose rocks and collects them with its
+arm. Its [quick start](https://github.com/Blacklotus89898/ihrs-demo-robot#quick-start) builds
+this library and runs either robot.
 
 ## Example
 
