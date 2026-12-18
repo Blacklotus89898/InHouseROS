@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(InHouseROS
-  VERSION 0.6.0
+  VERSION 0.7.0
   DESCRIPTION "InHouseROS - lightweight robotics middleware and algorithms"
   LANGUAGES CXX
 )
