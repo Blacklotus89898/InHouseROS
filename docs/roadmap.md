@@ -34,9 +34,28 @@ The demo robot (separate repository) drives the next features; see
 
 1. [x] Rover on hills: mapping and planning on terrain, viewer with real and captured maps
    (demo PRs #6–#8).
-2. [ ] An arm on the rover, then pick-and-place.
+2. [ ] An arm on the rover, then pick-and-place ([design](design/rover-arm.md)). Done:
+   the arm, `ihrs::algo` reaching and bumps (v0.11.0), rock finding and collecting (demo
+   PRs #9–#11). Left: rocks and the collector in `viewer3d`, and a CI test that drives a
+   whole pickup in both rock modes (demo PR 5).
 3. [ ] Automation: a scenario runner for unattended experiments, then missions.
 4. [ ] RL for one narrow job (rough-ground driving first), trained outside InHouseROS.
+
+## Toward industry use
+
+Planned, not started. Most valuable first:
+
+1. A type name and version in every ring header and UDP packet, checked when a reader
+   connects (today only the size is checked).
+2. Fix the `mux` start-up race ("segment smaller than expected", seen once in the demo's CI),
+   and heartbeats so a stopped node is noticed.
+3. A sanitizer job in the demo's CI.
+4. A launch file or supervisor in place of the demos' shell scripts: restart rules, settings.
+5. Logging with levels, node names and timestamps instead of `printf`.
+
+Further off: message schemas with generated code (other languages, readable old
+recordings), packages (deb, Conan or vcpkg), an e-stop topic every motion node obeys,
+authentication on network transports, hardware drivers, and speed tracking in CI.
 
 ## Known gaps
 
