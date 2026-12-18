@@ -2,6 +2,18 @@
 #include <vector>
 #include <iostream>
 #include "ihrs/algo/planning/sampling_based/prm.hpp"
+#include "ihrs/algo/planning/space.hpp"
+// The window as a planning space, with the obstacles as discs.
+static ihrs::algo::planning::Space windowSpace(const std::vector<ihrs::algo::Vector2>& obstacles,
+                                               double radius) {
+    ihrs::algo::planning::Space space;
+    space.min = ihrs::algo::Vector2(0, 0);
+    space.max = ihrs::algo::Vector2(800, 600);
+    space.is_free = ihrs::algo::planning::outsideCircles(obstacles, radius);
+    space.resolution = 2.0; // pixels
+    return space;
+}
+
 
 // FIX: Bring in the main namespace for Vector2
 using namespace ihrs::algo;
@@ -39,7 +51,7 @@ int main() {
     
     // Build roadmap ONCE
     std::cout << "Building Roadmap..." << std::endl;
-    prm.buildRoadmap(obstacles, OBSTACLE_RADIUS, 800, 600);
+    prm.buildRoadmap(windowSpace(obstacles, OBSTACLE_RADIUS));
     std::cout << "Roadmap Built with " << prm.getGraph().size() << " nodes." << std::endl;
 
     std::vector<Vector2> path;
@@ -62,7 +74,7 @@ int main() {
             
             if(e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_SPACE) {
                 // Rebuild the whole map (Takes time, but new random samples)
-                prm.buildRoadmap(obstacles, OBSTACLE_RADIUS, 800, 600);
+                prm.buildRoadmap(windowSpace(obstacles, OBSTACLE_RADIUS));
                 needs_replan = true;
             }
         }

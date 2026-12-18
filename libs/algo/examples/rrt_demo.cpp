@@ -2,6 +2,18 @@
 #include <vector>
 #include <iostream>
 #include "ihrs/algo/planning/sampling_based/rrt.hpp"
+#include "ihrs/algo/planning/space.hpp"
+// The window as a planning space, with the obstacles as discs.
+static ihrs::algo::planning::Space windowSpace(const std::vector<ihrs::algo::Vector2>& obstacles,
+                                               double radius) {
+    ihrs::algo::planning::Space space;
+    space.min = ihrs::algo::Vector2(0, 0);
+    space.max = ihrs::algo::Vector2(800, 600);
+    space.is_free = ihrs::algo::planning::outsideCircles(obstacles, radius);
+    space.resolution = 2.0; // pixels
+    return space;
+}
+
 
 using namespace ihrs::algo;
 using namespace ihrs::algo::planning;
@@ -30,7 +42,7 @@ int main() {
     Vector2 goal(750, 550);
     
     RRT rrt(20.0);
-    rrt.reset(start, goal);
+    rrt.reset(windowSpace(obstacles, OBSTACLE_RADIUS), start, goal);
 
     bool running = true;
     bool finished = false;
@@ -44,12 +56,12 @@ int main() {
             if(e.type == SDL_MOUSEBUTTONDOWN) {
                 if(e.button.button == SDL_BUTTON_LEFT) start = Vector2(e.button.x, e.button.y);
                 if(e.button.button == SDL_BUTTON_RIGHT) goal = Vector2(e.button.x, e.button.y);
-                rrt.reset(start, goal);
+                rrt.reset(windowSpace(obstacles, OBSTACLE_RADIUS), start, goal);
                 finished = false;
             }
             // Space to Restart
             if(e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_SPACE) {
-                rrt.reset(start, goal);
+                rrt.reset(windowSpace(obstacles, OBSTACLE_RADIUS), start, goal);
                 finished = false;
             }
         }
@@ -58,7 +70,7 @@ int main() {
         // Run 5 expansion steps per frame to make it faster (but still visible)
         if (!finished) {
             for(int i=0; i<5; ++i) {
-                if(rrt.step(obstacles, OBSTACLE_RADIUS)) {
+                if(rrt.step()) {
                     finished = true;
                     break;
                 }

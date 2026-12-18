@@ -46,6 +46,7 @@ add_executable(ihrs_algo_tests
     algo/test_math.cpp
     algo/test_pid.cpp
     algo/test_occupancy_grid.cpp
+    algo/test_planners.cpp
 )
 target_link_libraries(ihrs_algo_tests PRIVATE ihrs::algo GTest::gtest_main)
 gtest_discover_tests(ihrs_algo_tests TIMEOUT 60)

@@ -1,7 +1,9 @@
 #pragma once
+#include <cstdint>
+#include <random>
 #include <vector>
-#include <list>
 #include "ihrs/algo/common/types.hpp"
+#include "ihrs/algo/planning/space.hpp"
 
 namespace ihrs::algo::planning {
 
@@ -11,28 +13,33 @@ namespace ihrs::algo::planning {
         std::vector<int> neighbors; // IDs of connected nodes
     };
 
+    /// Probabilistic roadmap: scatters free points once, links those that see each other,
+    /// then answers each query with a shortest path through that graph.
     class PRM {
     public:
-        // num_samples: How many "cities" to build
-        // connection_radius: Max distance to connect two cities
-        PRM(int num_samples = 100, double connection_radius = 100.0);
+        // num_samples: How many points to try
+        // connection_radius: Max distance to connect two points
+        explicit PRM(int num_samples = 100, double connection_radius = 100.0,
+                     std::uint32_t seed = 1);
 
-        // Phase 1: Build the Roadmap (Slow, done once)
-        void buildRoadmap(const std::vector<Vector2>& obstacles, double obs_radius, 
-                          int map_width, int map_height);
+        // Phase 1: Build the Roadmap (Slow, done once per map)
+        void buildRoadmap(const Space& space);
 
-        // Phase 2: Query path (Fast, done many times)
-        std::vector<Vector2> plan(Vector2 start, Vector2 goal);
+        // Phase 2: Query path (Fast, done many times). Start, roadmap points, goal; empty
+        // if they are not connected. Start and goal join every roadmap point they see
+        // within connection_radius.
+        std::vector<Vector2> plan(Vector2 start, Vector2 goal) const;
 
         // Get graph for visualization
         const std::vector<PRMNode>& getGraph() const { return nodes_; }
 
     private:
-        bool isCollision(Vector2 a, Vector2 b, const std::vector<Vector2>& obstacles, double radius);
-        int getNearestNodeId(Vector2 point);
+        std::vector<int> visibleNodes(Vector2 p) const;
 
         std::vector<PRMNode> nodes_;
         int num_samples_;
         double connection_radius_;
+        std::mt19937 random_;
+        Space space_;
     };
 }

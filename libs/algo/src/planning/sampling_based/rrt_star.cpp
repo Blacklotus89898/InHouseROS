@@ -1,23 +1,19 @@
 #include "ihrs/algo/planning/sampling_based/rrt_star.hpp"
-#include <cmath>
-#include <cstdlib>
-#include <limits>
 #include <algorithm>
+#include <limits>
 
 namespace ihrs::algo::planning {
 
-    RRTStar::RRTStar(double step_size, int max_iter, double rewire_radius)
-        : step_size_(step_size), max_iter_(max_iter), rewire_radius_(rewire_radius) {}
+    RRTStar::RRTStar(double step_size, int max_iter, double rewire_radius, double goal_bias,
+                     std::uint32_t seed)
+        : step_size_(step_size), max_iter_(max_iter), rewire_radius_(rewire_radius),
+          goal_bias_(goal_bias), random_(seed) {}
 
-    double RRTStar::dist(Vector2 a, Vector2 b) {
-        return (a - b).norm();
-    }
-
-    int RRTStar::getNearestNodeIndex(Vector2 point) {
-        int min_idx = -1;
+    int RRTStar::getNearestNodeIndex(Vector2 point) const {
+        int min_idx = 0;
         double min_dist = std::numeric_limits<double>::max();
         for (const auto& node : nodes_) {
-            double d = dist(node.pos, point);
+            const double d = (node.pos - point).squaredNorm();
             if (d < min_dist) {
                 min_dist = d;
                 min_idx = node.id;
@@ -26,113 +22,95 @@ namespace ihrs::algo::planning {
         return min_idx;
     }
 
-    std::vector<int> RRTStar::getNearbyNodeIndices(Vector2 point, double radius) {
+    std::vector<int> RRTStar::getNearbyNodeIndices(Vector2 point, double radius) const {
         std::vector<int> indices;
         for (const auto& node : nodes_) {
-            if (dist(node.pos, point) <= radius) {
-                indices.push_back(node.id);
-            }
+            if ((node.pos - point).squaredNorm() <= radius * radius) indices.push_back(node.id);
         }
         return indices;
     }
 
-    bool RRTStar::checkCollision(Vector2 a, Vector2 b, const std::vector<Vector2>& obstacles, double radius) {
-        // Check endpoints and midpoint
-        for (const auto& obs : obstacles) {
-            if (dist(a, obs) < radius) return true;
-            if (dist(b, obs) < radius) return true;
-            if (dist((a + b) * 0.5, obs) < radius) return true;
+    void RRTStar::setParent(int node, int parent, double cost) {
+        RRTStarNode& n = nodes_[node];
+        if (n.parent_index >= 0) {
+            auto& siblings = nodes_[n.parent_index].children;
+            siblings.erase(std::remove(siblings.begin(), siblings.end(), node), siblings.end());
         }
-        return false;
+        n.parent_index = parent;
+        nodes_[parent].children.push_back(node);
+        // The whole subtree gets cheaper by the same amount.
+        const double change = cost - n.cost;
+        std::vector<int> todo{node};
+        while (!todo.empty()) {
+            const int i = todo.back();
+            todo.pop_back();
+            nodes_[i].cost += change;
+            todo.insert(todo.end(), nodes_[i].children.begin(), nodes_[i].children.end());
+        }
     }
 
-    std::vector<Vector2> RRTStar::plan(Vector2 start, Vector2 goal, 
-                                       const std::vector<Vector2>& obstacles, 
-                                       double obs_radius) {
+    std::vector<Vector2> RRTStar::plan(const Space& space, Vector2 start, Vector2 goal) {
         nodes_.clear();
-        nodes_.push_back({0, start, -1, 0.0}); // Root
+        nodes_.push_back({0, start, -1, 0.0, {}}); // Root
+        if (!space.pointFree(start) || !space.pointFree(goal)) return {};
+        if (space.segmentFree(start, goal)) return {start, goal};
 
-        int goal_idx = -1;
-        double best_goal_cost = std::numeric_limits<double>::max();
-        int width = 800, height = 600; // Map bounds
-
+        std::uniform_real_distribution<double> unit(0.0, 1.0);
         for (int i = 0; i < max_iter_; ++i) {
-            // 1. Sample
-            Vector2 rand_point(rand() % width, rand() % height);
-            if (rand() % 100 < 5) rand_point = goal; // 5% Goal Bias
-
-            // 2. Steer
-            int nearest_idx = getNearestNodeIndex(rand_point);
-            Vector2 nearest_pos = nodes_[nearest_idx].pos;
-            Vector2 direction = rand_point - nearest_pos;
-            double len = direction.norm();
-            
-            if (len > step_size_) {
-                direction = direction * (step_size_ / len);
-                len = step_size_;
+            Vector2 target = goal;
+            if (unit(random_) >= goal_bias_) {
+                target = Vector2(space.min.x() + unit(random_) * (space.max.x() - space.min.x()),
+                                 space.min.y() + unit(random_) * (space.max.y() - space.min.y()));
             }
-            Vector2 new_pos = nearest_pos + direction;
+            const int nearest_idx = getNearestNodeIndex(target);
+            const Vector2 nearest_pos = nodes_[nearest_idx].pos;
+            Vector2 direction = target - nearest_pos;
+            const double len = direction.norm();
+            if (len < 1e-12) continue;
+            if (len > step_size_) direction *= step_size_ / len;
+            const Vector2 new_pos = nearest_pos + direction;
+            if (!space.segmentFree(nearest_pos, new_pos)) continue;
 
-            if (checkCollision(nearest_pos, new_pos, obstacles, obs_radius)) continue;
-
-            // --- RRT* STARTS HERE ---
-
-            // 3. Choose Best Parent (Minimize Cost)
-            std::vector<int> nearby_indices = getNearbyNodeIndices(new_pos, rewire_radius_);
-            int best_parent_idx = nearest_idx;
-            double min_cost = nodes_[nearest_idx].cost + len;
-
-            for (int idx : nearby_indices) {
-                double d = dist(nodes_[idx].pos, new_pos);
-                if (nodes_[idx].cost + d < min_cost) {
-                    if (!checkCollision(nodes_[idx].pos, new_pos, obstacles, obs_radius)) {
-                        min_cost = nodes_[idx].cost + d;
-                        best_parent_idx = idx;
-                    }
+            // The cheapest parent in reach.
+            const std::vector<int> nearby = getNearbyNodeIndices(new_pos, rewire_radius_);
+            int best_parent = nearest_idx;
+            double min_cost = nodes_[nearest_idx].cost + direction.norm();
+            for (int idx : nearby) {
+                const double c = nodes_[idx].cost + (nodes_[idx].pos - new_pos).norm();
+                if (c < min_cost && space.segmentFree(nodes_[idx].pos, new_pos)) {
+                    min_cost = c;
+                    best_parent = idx;
                 }
             }
+            const int id = static_cast<int>(nodes_.size());
+            nodes_.push_back({id, new_pos, best_parent, min_cost, {}});
+            nodes_[best_parent].children.push_back(id);
 
-            // Add Node
-            RRTStarNode new_node;
-            new_node.id = nodes_.size();
-            new_node.pos = new_pos;
-            new_node.parent_index = best_parent_idx;
-            new_node.cost = min_cost;
-            nodes_.push_back(new_node);
-
-            // 4. Rewire (Optimize Neighbors)
-            for (int idx : nearby_indices) {
-                double d = dist(new_pos, nodes_[idx].pos);
-                // If going through NEW node is shorter than their OLD path...
-                if (new_node.cost + d < nodes_[idx].cost) {
-                     if (!checkCollision(new_pos, nodes_[idx].pos, obstacles, obs_radius)) {
-                        // Rewire!
-                        nodes_[idx].parent_index = new_node.id;
-                        nodes_[idx].cost = new_node.cost + d;
-                     }
-                }
-            }
-
-            // 5. Check Goal
-            double d_goal = dist(new_pos, goal);
-            if (d_goal < step_size_) {
-                // In RRT*, we don't stop! We keep running to find better paths.
-                if (new_node.cost + d_goal < best_goal_cost) {
-                    best_goal_cost = new_node.cost + d_goal;
-                    goal_idx = new_node.id;
+            // Rewire: neighbours that get cheaper through the new node.
+            for (int idx : nearby) {
+                if (idx == best_parent) continue;
+                const double c = min_cost + (new_pos - nodes_[idx].pos).norm();
+                if (c < nodes_[idx].cost && space.segmentFree(new_pos, nodes_[idx].pos)) {
+                    setParent(idx, id, c);
                 }
             }
         }
 
-        // Reconstruct Path (from best goal node found)
+        // The cheapest node that sees the goal, among those close to it.
+        int goal_idx = -1;
+        double best = std::numeric_limits<double>::max();
+        for (int idx : getNearbyNodeIndices(goal, step_size_)) {
+            const double c = nodes_[idx].cost + (nodes_[idx].pos - goal).norm();
+            if (c < best && space.segmentFree(nodes_[idx].pos, goal)) {
+                best = c;
+                goal_idx = idx;
+            }
+        }
         if (goal_idx == -1) return {};
 
-        std::vector<Vector2> path;
-        path.push_back(goal);
-        int curr = goal_idx;
-        while (curr != -1) {
-            path.push_back(nodes_[curr].pos);
-            curr = nodes_[curr].parent_index;
+        std::vector<Vector2> path{goal};
+        for (int curr = goal_idx; curr != -1; curr = nodes_[curr].parent_index) {
+            if (nodes_[curr].pos != goal) path.push_back(nodes_[curr].pos);
         }
         std::reverse(path.begin(), path.end());
         return path;

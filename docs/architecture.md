@@ -332,6 +332,10 @@ library was built with next to it, since its public types are Eigen matrices
 ([ADR 0020](adr/0020-install-algo-with-its-eigen.md)). The SDL2 visualizer is a separate
 target, `ihrs_algo_viz`, for the examples only; it is not installed.
 
+The sampling planners (PRM, RRT, RRT*) work in a `planning::Space`: a rectangle, an
+`is_free` test and a resolution for testing edges, with a seeded random generator
+([ADR 0021](adr/0021-planners-share-a-space.md)). A* works on a `GridMap`.
+
 ```mermaid
 flowchart LR
     PERCEPTION["perception\noccupancy / voxel grids"] --> LOCALIZATION["localization\nKalman, particle filter"]
