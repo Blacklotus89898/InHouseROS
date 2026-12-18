@@ -280,9 +280,10 @@ flowchart LR
 Details: [design](design/shm-ring-buffer.md), [ADR 0010](adr/0010-shm-ring-buffer.md).
 
 `list_rings()` reads the topic and type names from every ring in `/dev/shm`, and
-`RawRingSubscriber` reads samples as bytes without knowing the type. The
-[`ihrs topic`](../apps/README.md#ihrs-topic) command is built on these two
-([ADR 0013](adr/0013-find-topics-through-ring-headers.md)).
+`RawRingSubscriber` reads samples as bytes without knowing the type, and
+`RawRingPublisher` writes them. The [`ihrs topic`](../apps/README.md#ihrs-topic) command
+is built on these ([ADR 0013](adr/0013-find-topics-through-ring-headers.md),
+[ADR 0019](adr/0019-pub-writes-rings-from-the-command-line.md)).
 
 ## 5. Transport layer
 

@@ -4,7 +4,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "ihrs/ipc/shm_ring.hpp"
@@ -37,6 +39,28 @@ public:
 
     /// The ring as it is now.
     [[nodiscard]] RingInfo info() const;
+};
+
+/// Publishes samples given as bytes, for tools. Otherwise like ShmRingPublisher<T>:
+/// one publisher per segment (a second one throws std::runtime_error), and a
+/// segment left behind by a dead publisher is replaced.
+class RawRingPublisher {
+public:
+    /// `capacity` is a power of two, at least 2, and `element_size` above 0
+    /// (otherwise std::invalid_argument). `topic` and `type` are what tools show.
+    RawRingPublisher(std::string segment, std::size_t capacity, std::size_t element_size,
+                     std::string_view topic = {}, std::string_view type = {});
+
+    /// `sample` must be element_size() bytes (otherwise std::invalid_argument).
+    void publish(std::span<const std::byte> sample);
+
+    [[nodiscard]] std::size_t element_size() const noexcept { return writer_size_; }
+    [[nodiscard]] const std::string& name() const noexcept { return segment_.name(); }
+
+private:
+    std::size_t writer_size_;
+    detail::ShmSegment segment_;
+    detail::ByteRingWriter<detail::RuntimeSize> writer_;
 };
 
 /// Describes one segment; nothing if it is missing, not a ring, or not readable.

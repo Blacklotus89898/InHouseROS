@@ -31,7 +31,7 @@ public:
         std::size_t align = 1;
         for (bool more = true; more;) {
             const std::size_t comma = spec.find(',');
-            const Field field = parse(spec.substr(0, comma));
+            const Field field = parse_field(spec.substr(0, comma));
             size_ = round_up(size_, field.align);
             fields_.push_back(field);
             fields_.back().offset = size_;
@@ -65,13 +65,43 @@ public:
         return out;
     }
 
+    /// How many values parse() takes: one per number, one per string field.
+    [[nodiscard]] std::size_t value_count() const noexcept {
+        std::size_t n = 0;
+        for (const Field& f : fields_) {
+            n += f.count;
+        }
+        return n;
+    }
+
+    /// A sample of size() bytes holding `values`, in the order print() shows them.
+    /// Padding is zero. Throws std::invalid_argument for a wrong count, a value
+    /// that is not a number of its type or out of its range, or a string that
+    /// does not fit (strN takes up to N - 1 characters).
+    [[nodiscard]] std::vector<std::byte> parse(const std::vector<std::string>& values) const {
+        if (values.size() != value_count()) {
+            throw std::invalid_argument("the format takes " + std::to_string(value_count()) +
+                                        " values, got " + std::to_string(values.size()));
+        }
+        std::vector<std::byte> sample(size_);
+        std::size_t next = 0;
+        for (const Field& f : fields_) {
+            for (std::size_t i = 0; i < f.count; ++i) {
+                f.parse(values[next++], sample.data() + f.offset + i * f.size, f.size);
+            }
+        }
+        return sample;
+    }
+
 private:
     using Print = std::string (*)(const std::byte*, std::size_t, int digits);
+    using Parse = void (*)(std::string_view text, std::byte* out, std::size_t size);
 
     struct Field {
         std::size_t size;
         std::size_t align;
         Print print;
+        Parse parse;
         std::size_t count = 1;
         std::size_t offset = 0;
     };
@@ -100,6 +130,38 @@ private:
         return {text, end};
     }
 
+    template <typename T>
+    static void parse_number(std::string_view text, std::byte* out, std::size_t) {
+        T value{};
+        const char* end = text.data() + text.size();
+        const char* begin = text.data();
+        if constexpr (std::is_unsigned_v<T>) {
+            if (!text.empty() && text.front() == '-') {
+                bad_value(text, "a number 0 or above");
+            }
+        }
+        if (text.size() > 1 && text[0] == '+' && text[1] != '-') {
+            ++begin; // from_chars does not take a plus sign
+        }
+        const auto [ptr, error] = std::from_chars(begin, end, value);
+        if (error != std::errc{} || ptr != end || begin == end) {
+            bad_value(text, std::is_floating_point_v<T> ? "a number" : "a whole number in range");
+        }
+        std::memcpy(out, &value, sizeof(T));
+    }
+
+    static void parse_text(std::string_view text, std::byte* out, std::size_t size) {
+        if (text.size() >= size) {
+            bad_value(text, "at most " + std::to_string(size - 1) + " characters");
+        }
+        std::memcpy(out, text.data(), text.size()); // the rest stays zero
+    }
+
+    [[noreturn]] static void bad_value(std::string_view text, const std::string& expected) {
+        throw std::invalid_argument("bad value '" + std::string(text) + "' (expected " +
+                                    expected + ")");
+    }
+
     static std::string print_text(const std::byte* data, std::size_t size, int) {
         const std::string_view all(reinterpret_cast<const char*>(data), size);
         return '"' + printable(all.substr(0, all.find('\0'))) + '"';
@@ -107,7 +169,7 @@ private:
 
     template <typename T>
     static Field number() {
-        return {sizeof(T), alignof(T), &print_number<T>};
+        return {sizeof(T), alignof(T), &print_number<T>, &parse_number<T>};
     }
 
     static std::size_t parse_count(std::string_view digits, std::string_view field) {
@@ -125,7 +187,7 @@ private:
                                     "' (expected e.g. f64, i32x3 or str16)");
     }
 
-    static Field parse(std::string_view field) {
+    static Field parse_field(std::string_view field) {
         const std::size_t x = field.find('x');
         Field out = parse_type(field.substr(0, x), field);
         if (x != std::string_view::npos) {
@@ -154,7 +216,7 @@ private:
         if (type.substr(0, 3) != "str") {
             fail(field);
         }
-        return {parse_count(type.substr(3), field), 1, &print_text};
+        return {parse_count(type.substr(3), field), 1, &print_text, &parse_text};
     }
 
     std::vector<Field> fields_;

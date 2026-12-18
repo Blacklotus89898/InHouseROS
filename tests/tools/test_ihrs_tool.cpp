@@ -1,4 +1,5 @@
 // Runs the `ihrs` program itself. IHRS_TOOL is its path, set by CMake.
+#include <ihrs/ipc/ring_info.hpp>
 #include <ihrs/ipc/shm_ring.hpp>
 
 #include <gtest/gtest.h>
@@ -10,7 +11,11 @@
 #include <cstdlib>
 #include <sstream>
 #include <string>
+#include <csignal>
+#include <sys/mman.h>
 #include <sys/wait.h>
+#include <unistd.h>
+#include <vector>
 #include <thread>
 
 using namespace std::chrono_literals;
@@ -173,4 +178,118 @@ TEST(IhrsToolTest, TopRefusesBadOptions) {
     for (const char* bad : {"--as f64", "--as =f64", "--as /a=f16", "--for 0", "--count 1", "/a"}) {
         EXPECT_EQ(run(std::string("topic top ") + bad).status, 1) << bad;
     }
+}
+
+namespace {
+
+/// Waits up to 5 s for `segment` to hold a ring; false if it does not.
+bool wait_for_ring(const std::string& segment) {
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    while (!ihrs::ipc::inspect_ring(segment)) {
+        if (std::chrono::steady_clock::now() > deadline) {
+            return false;
+        }
+        std::this_thread::sleep_for(5ms);
+    }
+    return true;
+}
+
+/// Runs `ihrs <args>` on a thread, which it joins when destroyed.
+class Background {
+public:
+    explicit Background(std::string args)
+        : thread_([args = std::move(args)] {
+              const Output out = run(args);
+              EXPECT_EQ(out.status, 0) << out.text;
+          }) {}
+    ~Background() { thread_.join(); }
+
+private:
+    std::thread thread_;
+};
+
+/// The first sample of `segment` (Start::Latest).
+Pose first_pose(const std::string& segment) {
+    ihrs::ipc::ShmRingSubscriber<Pose> sub(segment, 1000ms, ihrs::ipc::Start::Latest);
+    Pose got{-1, -1};
+    EXPECT_EQ(sub.receive(got, 1s), ihrs::ipc::Recv::Got);
+    return got;
+}
+
+} // namespace
+
+TEST(IhrsToolTest, PubSendsValuesThatTypedSubscribersRead) {
+    const Background tool("topic pub /tool/pub 0.5 7 --as f64,i32 --segment "
+                          "/ihrs_test_tool_pub --rate 200 --count 200");
+    ASSERT_TRUE(wait_for_ring("/ihrs_test_tool_pub"));
+    const Pose got = first_pose("/ihrs_test_tool_pub");
+    EXPECT_EQ(got.x, 0.5);
+    EXPECT_EQ(got.seq, 7);
+}
+
+TEST(IhrsToolTest, PubRefusesATopicWithALivePublisher) {
+    Robot robot("/ihrs_test_tool_pub_live", "/tool/pub_live");
+    const Output out = run("topic pub /tool/pub_live 1 2 --as f64,i32 --count 1");
+    EXPECT_EQ(out.status, 1);
+    EXPECT_HAS(out.text, "already has a publisher");
+}
+
+TEST(IhrsToolTest, PubExplainsBadValuesAndMissingFields) {
+    Output out = run("topic pub /ihrs_test_tool_pub_bad 1 --as f64,i32 --count 1");
+    EXPECT_EQ(out.status, 1);
+    EXPECT_HAS(out.text, "takes 2 values");
+    out = run("topic pub /ihrs_test_tool_pub_bad 1 2 --count 1");
+    EXPECT_EQ(out.status, 1);
+    EXPECT_HAS(out.text, "--as");
+    out = run("topic pub /ihrs_test_tool_pub_bad 1 2 --as f64,i32 --rate fast");
+    EXPECT_EQ(out.status, 1);
+    EXPECT_HAS(out.text, "Usage");
+}
+
+namespace {
+
+/// Runs `ihrs <args>` and kills it with SIGKILL once `segment` exists.
+void run_and_kill(const std::vector<std::string>& args, const std::string& segment) {
+    const pid_t child = ::fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        std::vector<char*> argv{const_cast<char*>(IHRS_TOOL)};
+        for (const std::string& a : args) {
+            argv.push_back(const_cast<char*>(a.c_str()));
+        }
+        argv.push_back(nullptr);
+        ::execv(IHRS_TOOL, argv.data());
+        ::_exit(127);
+    }
+    EXPECT_TRUE(wait_for_ring(segment));
+    ::kill(child, SIGKILL);
+    ::waitpid(child, nullptr, 0);
+}
+
+} // namespace
+
+TEST(IhrsToolTest, PubTakesOverADeadTopicAndRemembersItsFields) {
+    const std::string segment = "/ihrs_test_tool_pub_dead_" + std::to_string(::getpid());
+    run_and_kill({"topic", "pub", "/tool/pub_dead", "1", "2", "--as", "f64,i32", "--segment",
+                  segment},
+                 segment);
+    ASSERT_FALSE(ihrs::ipc::inspect_ring(segment).value().publisher_alive);
+
+    {
+        // No --as: a ring made by pub carries its fields as its type.
+        const Background tool("topic pub /tool/pub_dead 3.5 9 --rate 200 --count 200");
+        std::this_thread::sleep_for(200ms); // until it has replaced the dead ring
+        const Pose got = first_pose(segment);
+        EXPECT_EQ(got.x, 3.5);
+        EXPECT_EQ(got.seq, 9);
+    }
+
+    // Bytes that do not match are refused.
+    run_and_kill({"topic", "pub", "/tool/pub_dead", "1", "2", "--as", "f64,i32", "--segment",
+                  segment},
+                 segment);
+    const Output out = run("topic pub /tool/pub_dead 1 --as f64 --count 1");
+    EXPECT_EQ(out.status, 1);
+    EXPECT_HAS(out.text, "16");
+    ::shm_unlink(segment.c_str());
 }

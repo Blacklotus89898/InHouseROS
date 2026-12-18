@@ -7,7 +7,7 @@ Each executable is named after its source file and built to `build/<preset>/bin`
 | Program | What it does |
 | :--- | :--- |
 | `bridge` | Forwards topics between shared memory and UDP, set up from the command line (`bridge --help`) |
-| `ihrs` | Looks at the topics of other processes, see below |
+| `ihrs` | Looks at the topics of other processes and publishes on them, see below |
 
 ### `ihrs topic`
 
@@ -45,6 +45,17 @@ table every second.
 
 The tool does not know the publisher's types. `--as` describes the fields in order;
 without it, `echo` and `top` print hex.
+
+`pub` sends one sample again and again, 10 times per second by default, until Ctrl+C or
+`--count`. Here it drives the demo robot after its controller was stopped:
+
+```console
+$ ihrs topic pub /cmd_vel 0.5 -0.2 --as f64x2
+```
+
+A ring has one publisher: `pub` refuses a topic whose publisher is alive, and takes over
+one whose publisher died, keeping its segment. A new topic gets the segment named after it,
+or `--segment`. Values follow `--as` in order and may be negative.
 
 ## Demos
 
