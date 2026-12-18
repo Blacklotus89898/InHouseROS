@@ -1,4 +1,6 @@
-// Looks at the topics of other processes: list, top, echo, hz.
+// Looks at the topics of other processes (list, top, echo, hz, pub), and records and
+// plays them back (bag record, play, info).
+#include "bag.hpp"
 #include "field_format.hpp"
 
 #include <ihrs/ipc/ring_info.hpp>
@@ -13,6 +15,8 @@
 #include <iomanip>
 #include <iostream>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -33,6 +37,7 @@ using ihrs::ipc::RingInfo;
 
 constexpr std::string_view kUsage =
     "Usage: ihrs topic <command>\n"
+    "       ihrs bag <command>\n"
     "\n"
     "Looks at topics that other processes publish through shared-memory rings.\n"
     "\n"
@@ -63,7 +68,18 @@ constexpr std::string_view kUsage =
     "pub takes over a topic whose publisher has died, and refuses one that has a\n"
     "live publisher. Values may be negative: -0.5.\n"
     "\n"
-    "<topic> is a name from `list`: the topic or its segment.\n";
+    "<topic> is a name from `list`: the topic or its segment.\n"
+    "\n"
+    "Records topics into a file and publishes them again later:\n"
+    "\n"
+    "  record <file> [topics...] [--for seconds]\n"
+    "                    the topics named (default: all), including those that start\n"
+    "                    later, until Ctrl+C or the time is up\n"
+    "  play <file> [--rate r] [--loop] [--topic t]...\n"
+    "                    publish them again with their original timing, r times as\n"
+    "                    fast (default 1); only the topics named, if any are\n"
+    "  info <file>       topics, sample counts and length of a recording\n"
+    "play refuses topics that have a live publisher: stop the robot first.\n";
 
 struct UsageError : std::runtime_error {
     using std::runtime_error::runtime_error;
@@ -195,6 +211,19 @@ void hz(const std::string& topic, std::optional<std::uint64_t> seconds) {
 
 std::atomic<bool> g_stop{false}; // set by Ctrl+C
 
+void on_ctrl_c() {
+    std::signal(SIGINT, [](int) { g_stop = true; });
+    std::signal(SIGTERM, [](int) { g_stop = true; });
+}
+
+/// Sleeps until `until`, in short steps so that Ctrl+C stops it at once. False if stopped.
+bool sleep_until(std::chrono::steady_clock::time_point until) {
+    while (!g_stop && std::chrono::steady_clock::now() < until) {
+        std::this_thread::sleep_until(std::min(until, std::chrono::steady_clock::now() + 50ms));
+    }
+    return !g_stop;
+}
+
 struct PubOptions {
     std::vector<std::string> values;
     std::optional<FieldFormat> format;
@@ -306,18 +335,312 @@ void pub(const std::string& name, const std::vector<std::string>& args) {
     ihrs::ipc::RawRingPublisher ring(target.segment, target.depth, sample.size(), target.topic,
                                      target.type);
 
-    std::signal(SIGINT, [](int) { g_stop = true; });
-    std::signal(SIGTERM, [](int) { g_stop = true; });
+    on_ctrl_c();
     const auto period = std::chrono::duration_cast<Clock::duration>(
         std::chrono::duration<double>(1.0 / o.rate));
     auto next = Clock::now();
     for (std::uint64_t sent = 0; !g_stop && (!o.count || sent < *o.count); ++sent) {
         ring.publish(sample);
         next += period;
-        // Short sleeps, so that Ctrl+C stops it at once at any rate.
-        while (!g_stop && Clock::now() < next) {
-            std::this_thread::sleep_until(std::min(next, Clock::now() + 50ms));
+        sleep_until(next);
+    }
+}
+
+/// Writes samples of many rings into one recording, each ring read by its own thread.
+class Recorder {
+public:
+    explicit Recorder(const std::string& path) : bag_(path) {}
+
+    ~Recorder() { stop(); }
+
+    /// Stops reading: after this, the recording is complete.
+    void stop() {
+        stop_ = true;
+        for (auto& [segment, reader] : readers_) {
+            reader->thread.join();
         }
+        readers_.clear();
+    }
+
+    /// Starts reading every live ring that matches and is not being read yet.
+    void attach(const std::vector<std::string>& names) {
+        reap();
+        for (const RingInfo& r : ihrs::ipc::list_rings()) {
+            const bool wanted =
+                names.empty() || std::find(names.begin(), names.end(), r.topic) != names.end() ||
+                std::find(names.begin(), names.end(), r.segment) != names.end();
+            if (wanted && r.publisher_alive && !readers_.contains(r.segment)) {
+                auto reader = std::make_unique<Reader>();
+                Reader* raw = reader.get();
+                reader->thread = std::thread([this, raw, segment = r.segment] { read(*raw, segment); });
+                readers_.emplace(r.segment, std::move(reader));
+            }
+        }
+    }
+
+    /// What was recorded, one line per ring, for the end.
+    void report(std::ostream& out) {
+        reap();
+        std::lock_guard lock(mutex_);
+        for (const auto& [name, count] : counts_) {
+            out << "  " << name << ": " << count.first << " samples";
+            if (count.second > 0) {
+                out << ", " << count.second << " lost (the recorder was too slow)";
+            }
+            out << "\n";
+        }
+    }
+
+private:
+    struct Reader {
+        std::thread thread;
+        std::atomic<bool> done{false};
+    };
+
+    /// Joins the threads of rings whose publisher went away; a new one is read again.
+    void reap() {
+        for (auto it = readers_.begin(); it != readers_.end();) {
+            if (it->second->done) {
+                it->second->thread.join();
+                it = readers_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    void read(Reader& reader, const std::string& segment) {
+        try {
+            // Latest: also the last sample of topics that are published rarely, like a map.
+            ihrs::ipc::RawRingSubscriber ring(segment, 500ms, ihrs::ipc::Start::Latest);
+            const RingInfo info = ring.info();
+            const std::string name = info.topic.empty() ? info.segment : info.topic;
+            std::uint16_t id = 0;
+            {
+                std::lock_guard lock(mutex_);
+                id = bag_.add_topic(static_cast<std::uint32_t>(info.element_size),
+                                    static_cast<std::uint32_t>(info.capacity), info.segment,
+                                    info.topic, info.type);
+            }
+            std::vector<std::byte> sample;
+            while (!stop_) {
+                const Recv got = ring.receive(sample, 100ms);
+                if (got == Recv::Disconnected) {
+                    break;
+                }
+                if (got == Recv::Got || got == Recv::Overwritten) {
+                    std::lock_guard lock(mutex_);
+                    const auto t = std::chrono::steady_clock::now() - start_;
+                    bag_.add_sample(id, std::chrono::nanoseconds(t).count(), sample);
+                    auto& count = counts_[name];
+                    ++count.first;
+                    count.second = ring.dropped();
+                }
+            }
+        } catch (const std::exception&) {
+            // The ring went away before it could be read: it is tried again if it comes back.
+        }
+        reader.done = true;
+    }
+
+    std::mutex mutex_; // guards bag_ and counts_
+    ihrs::tools::BagWriter bag_;
+    std::map<std::string, std::pair<std::uint64_t, std::uint64_t>> counts_; // samples, lost
+    const std::chrono::steady_clock::time_point start_ = std::chrono::steady_clock::now();
+    std::atomic<bool> stop_{false};
+    std::map<std::string, std::unique_ptr<Reader>> readers_; // by segment
+};
+
+/// `args` are the arguments after `bag record <file>`.
+void record(const std::string& path, const std::vector<std::string>& args) {
+    std::vector<std::string> names;
+    std::optional<std::uint64_t> seconds;
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        if (args[i] == "--for") {
+            if (i + 1 == args.size()) {
+                throw UsageError("--for needs a value");
+            }
+            seconds = parse_positive("--for", args[++i]);
+        } else if (args[i].starts_with("--")) {
+            throw UsageError("unknown option " + args[i]);
+        } else {
+            names.push_back(args[i]);
+        }
+    }
+    on_ctrl_c();
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(seconds.value_or(0));
+    {
+        Recorder recorder(path);
+        std::cerr << "recording into " << path << " until Ctrl+C\n";
+        while (!g_stop && (!seconds || std::chrono::steady_clock::now() < end)) {
+            recorder.attach(names); // also topics that start later, or start again
+            sleep_until(std::min(std::chrono::steady_clock::now() + 200ms,
+                                 seconds ? end : std::chrono::steady_clock::time_point::max()));
+        }
+        recorder.stop();
+        std::cerr << "recorded:\n";
+        recorder.report(std::cerr);
+    }
+}
+
+/// Topics of a recording, and how many samples each has.
+struct BagSummary {
+    std::vector<ihrs::tools::BagTopic> topics;
+    std::vector<std::uint64_t> counts;
+    std::int64_t end_ns = 0;
+    bool truncated = false;
+};
+
+BagSummary summarize(const std::string& path) {
+    ihrs::tools::BagReader bag(path);
+    BagSummary s;
+    ihrs::tools::BagReader::Entry entry;
+    while (bag.next(entry)) {
+        if (auto* topic = std::get_if<ihrs::tools::BagTopic>(&entry)) {
+            s.topics.push_back(*topic);
+            s.counts.push_back(0);
+        } else {
+            const auto& sample = std::get<ihrs::tools::BagSample>(entry);
+            ++s.counts[sample.id];
+            s.end_ns = sample.time_ns;
+        }
+    }
+    s.truncated = bag.truncated();
+    return s;
+}
+
+void info(const std::string& path) {
+    const BagSummary s = summarize(path);
+    const double seconds = static_cast<double>(s.end_ns) / 1e9;
+    std::ostringstream length;
+    length << std::fixed << std::setprecision(1) << seconds;
+    std::cout << path << ": " << length.str() << " s"
+              << (s.truncated ? " (cut short: ends at its last whole sample)" : "") << "\n\n";
+    std::vector<Row> rows;
+    for (std::size_t i = 0; i < s.topics.size(); ++i) {
+        const auto& t = s.topics[i];
+        std::ostringstream hz;
+        hz << std::fixed << std::setprecision(1)
+           << (seconds > 0 ? static_cast<double>(s.counts[i]) / seconds : 0.0);
+        rows.push_back({t.topic.empty() ? "-" : t.topic, t.type.empty() ? "-" : t.type,
+                        std::to_string(t.element_size), std::to_string(s.counts[i]), hz.str(),
+                        t.segment});
+    }
+    std::sort(rows.begin(), rows.end());
+    rows.insert(rows.begin(), Row{"TOPIC", "TYPE", "BYTES", "SAMPLES", "HZ", "SEGMENT"});
+    for (const std::string& line : table(rows)) {
+        std::cout << line << "\n";
+    }
+}
+
+/// `args` are the arguments after `bag play <file>`.
+void play(const std::string& path, const std::vector<std::string>& args) {
+    double rate = 1.0;
+    bool loop = false;
+    std::set<std::string> only;
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        if (args[i] == "--loop") {
+            loop = true;
+            continue;
+        }
+        if (args[i] != "--rate" && args[i] != "--topic") {
+            throw UsageError("unknown option " + args[i]);
+        }
+        if (i + 1 == args.size()) {
+            throw UsageError(args[i] + " needs a value");
+        }
+        const std::string& value = args[++i];
+        if (args[i - 1] == "--topic") {
+            only.insert(value);
+            continue;
+        }
+        char* end = nullptr;
+        rate = std::strtod(value.c_str(), &end);
+        if (end != value.c_str() + value.size() || !(rate > 0) || rate > 1e6) {
+            throw UsageError("--rate takes a number above 0, not '" + value + "'");
+        }
+    }
+
+    // Check everything before publishing anything.
+    const BagSummary summary = summarize(path);
+    const auto wanted = [&](const ihrs::tools::BagTopic& t) {
+        return only.empty() || only.contains(t.topic) || only.contains(t.segment);
+    };
+    std::vector<std::string> busy;
+    for (const auto& t : summary.topics) {
+        if (wanted(t)) {
+            const auto ring = ihrs::ipc::inspect_ring(t.segment);
+            if (ring && ring->publisher_alive) {
+                busy.push_back(t.topic.empty() ? t.segment : t.topic);
+            }
+        }
+    }
+    if (!busy.empty()) {
+        std::string message = "these topics have a live publisher; stop it first:";
+        for (const auto& name : busy) {
+            message += " " + name;
+        }
+        throw std::runtime_error(message);
+    }
+
+    on_ctrl_c();
+    std::map<std::string, std::unique_ptr<ihrs::ipc::RawRingPublisher>> rings; // by segment
+    std::vector<ihrs::ipc::RawRingPublisher*> by_id;
+    std::uint64_t sent = 0;
+    do {
+        ihrs::tools::BagReader bag(path);
+        ihrs::tools::BagReader::Entry entry;
+        by_id.clear();
+        const auto start = std::chrono::steady_clock::now();
+        while (!g_stop && bag.next(entry)) {
+            if (auto* t = std::get_if<ihrs::tools::BagTopic>(&entry)) {
+                ihrs::ipc::RawRingPublisher* ring = nullptr;
+                if (wanted(*t)) {
+                    auto& slot = rings[t->segment];
+                    if (!slot || slot->element_size() != t->element_size) {
+                        // A topic recorded twice keeps its ring, unless its size changed:
+                        // then the samples of the old size are not played any more.
+                        std::replace(by_id.begin(), by_id.end(), slot.get(),
+                                     static_cast<ihrs::ipc::RawRingPublisher*>(nullptr));
+                        slot.reset();
+                        slot = std::make_unique<ihrs::ipc::RawRingPublisher>(
+                            t->segment, t->depth, t->element_size, t->topic, t->type);
+                    }
+                    ring = slot.get();
+                }
+                by_id.push_back(ring);
+                continue;
+            }
+            const auto& sample = std::get<ihrs::tools::BagSample>(entry);
+            if (by_id[sample.id] == nullptr) {
+                continue;
+            }
+            const auto due = start + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                         std::chrono::duration<double, std::nano>(
+                                             static_cast<double>(sample.time_ns) / rate));
+            if (!sleep_until(due)) {
+                break;
+            }
+            by_id[sample.id]->publish(sample.data);
+            ++sent;
+        }
+    } while (loop && !g_stop);
+    std::cerr << "played " << sent << " samples\n";
+}
+
+void run_bag(const std::vector<std::string>& args) {
+    if (args.size() < 3) {
+        throw UsageError("expected: bag record|play|info <file>");
+    }
+    const std::vector<std::string> rest(args.begin() + 3, args.end());
+    if (args[1] == "record") {
+        record(args[2], rest);
+    } else if (args[1] == "play") {
+        play(args[2], rest);
+    } else if (args[1] == "info" && rest.empty()) {
+        info(args[2]);
+    } else {
+        throw UsageError("unknown or incomplete command 'bag " + args[1] + "'");
     }
 }
 
@@ -469,6 +792,10 @@ void top(const std::vector<std::string>& args) {
 }
 
 void run(const std::vector<std::string>& args) {
+    if (!args.empty() && args[0] == "bag") {
+        run_bag(args);
+        return;
+    }
     if (args.size() < 2 || args[0] != "topic") {
         throw UsageError("expected a command");
     }

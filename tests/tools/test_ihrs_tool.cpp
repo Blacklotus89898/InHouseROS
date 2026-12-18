@@ -18,6 +18,8 @@
 #include <vector>
 #include <thread>
 
+#include "bag.hpp"
+
 using namespace std::chrono_literals;
 
 namespace {
@@ -300,4 +302,114 @@ TEST(IhrsToolTest, PubTakesOverADeadTopicAndRemembersItsFields) {
     EXPECT_EQ(out.status, 1);
     EXPECT_HAS(out.text, "16");
     ::shm_unlink(segment.c_str());
+}
+
+namespace {
+
+std::string bag_file(const std::string& name) {
+    return "/tmp/ihrs_test_bag_" + name + "_" + std::to_string(::getpid());
+}
+
+/// Counts the samples `ihrs bag info` shows for `topic`.
+long samples_in(const std::string& file, const std::string& topic) {
+    std::istringstream lines(run("bag info " + file).text);
+    std::string line;
+    while (std::getline(lines, line)) {
+        std::istringstream words(line);
+        std::string name, type, bytes;
+        long samples = -1;
+        if (words >> name >> type >> bytes >> samples && name == topic) {
+            return samples;
+        }
+    }
+    return -1;
+}
+
+} // namespace
+
+TEST(IhrsToolTest, BagRecordsAndPlaysBackInOrderAndOnTime) {
+    const std::string segment = "/ihrs_test_tool_bag_" + std::to_string(::getpid());
+    const std::string file = bag_file("play");
+    {
+        Robot robot(segment, "/tool/bag");
+        const Output out = run("bag record " + file + " /tool/bag --for 1");
+        ASSERT_EQ(out.status, 0) << out.text;
+        EXPECT_HAS(out.text, "/tool/bag: ");
+    }
+    const long recorded = samples_in(file, "/tool/bag");
+    EXPECT_GT(recorded, 100); // 200 Hz for a second, give or take a slow machine
+    EXPECT_HAS(run("bag info " + file).text, "Pose");
+
+    // Twice as fast: about half a second.
+    const auto began = std::chrono::steady_clock::now();
+    std::vector<int> seqs;
+    {
+        const Background tool("bag play " + file + " --rate 2");
+        ASSERT_TRUE(wait_for_ring(segment));
+        ihrs::ipc::ShmRingSubscriber<Pose> sub(segment, 1000ms, ihrs::ipc::Start::Latest);
+        Pose p;
+        for (ihrs::ipc::Recv r = sub.receive(p, 1s); r != ihrs::ipc::Recv::Disconnected;
+             r = sub.receive(p, 1s)) {
+            if (r == ihrs::ipc::Recv::Got || r == ihrs::ipc::Recv::Overwritten) {
+                seqs.push_back(p.seq);
+            }
+        }
+    }
+    const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+    EXPECT_GT(took, 0.3);
+    EXPECT_LT(took, 2.5);
+    ASSERT_GT(seqs.size(), static_cast<std::size_t>(recorded / 2));
+    EXPECT_TRUE(std::is_sorted(seqs.begin(), seqs.end()));
+    EXPECT_EQ(std::adjacent_find(seqs.begin(), seqs.end()), seqs.end()); // no repeats
+    std::remove(file.c_str());
+}
+
+TEST(IhrsToolTest, BagRecordsATopicThatStartsLater) {
+    const std::string segment = "/ihrs_test_tool_bag_late_" + std::to_string(::getpid());
+    const std::string file = bag_file("late");
+    {
+        const Background tool("bag record " + file + " /tool/bag_late --for 2");
+        std::this_thread::sleep_for(500ms);
+        Robot robot(segment, "/tool/bag_late");
+        std::this_thread::sleep_for(800ms);
+    }
+    EXPECT_GT(samples_in(file, "/tool/bag_late"), 50);
+    std::remove(file.c_str());
+}
+
+TEST(IhrsToolTest, BagPlayRefusesATopicWithALivePublisherAndBadFiles) {
+    const std::string segment = "/ihrs_test_tool_bag_live_" + std::to_string(::getpid());
+    const std::string file = bag_file("live");
+    Robot robot(segment, "/tool/bag_live");
+    ASSERT_EQ(run("bag record " + file + " " + segment + " --for 1").status, 0);
+    Output out = run("bag play " + file);
+    EXPECT_EQ(out.status, 1);
+    EXPECT_HAS(out.text, "live publisher");
+    EXPECT_HAS(out.text, "/tool/bag_live");
+    out = run("bag play " + file + " --rate 0");
+    EXPECT_EQ(out.status, 1);
+    EXPECT_HAS(out.text, "--rate");
+    out = run("bag info /etc/hostname");
+    EXPECT_EQ(out.status, 1);
+    EXPECT_HAS(out.text, "not an ihrs recording");
+    std::remove(file.c_str());
+}
+
+TEST(IhrsToolTest, BagPlaySkipsSamplesOfASegmentWhoseSizeChanged) {
+    // Not made by record, but a file may say so: /seg first with 8-byte samples, then 16.
+    const std::string segment = "/ihrs_test_tool_bag_resize_" + std::to_string(::getpid());
+    const std::string file = bag_file("resize");
+    {
+        ihrs::tools::BagWriter bag(file);
+        const auto small = bag.add_topic(8, 4, segment, "/tool/resize", "Small");
+        const auto big = bag.add_topic(16, 4, segment, "/tool/resize", "Pose");
+        const std::vector<std::byte> eight(8), sixteen(16);
+        bag.add_sample(small, 0, eight); // ring of the old size is gone by now
+        bag.add_sample(big, 1000, sixteen);
+        bag.add_sample(small, 2000, eight);
+    }
+    const Output out = run("bag play " + file);
+    EXPECT_EQ(out.status, 0) << out.text;
+    EXPECT_HAS(out.text, "played 1 samples");
+    std::remove(file.c_str());
 }
