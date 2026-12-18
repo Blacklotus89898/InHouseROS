@@ -7,6 +7,7 @@ set(IHRS_ALGO_SOURCES
     decision/mdp_solver.cpp
     kinematics/two_link_arm.cpp
     kinematics/arm_3d.cpp
+    kinematics/reach_arm.cpp
     kinematics/n_link_arm.cpp
     kinematics/six_link_arm.cpp
     localization/kalman_filter_1d.cpp
@@ -15,6 +16,7 @@ set(IHRS_ALGO_SOURCES
     perception/voxel_grid.cpp
     perception/elevation_map.cpp
     perception/traversability.cpp
+    perception/bumps.cpp
     planning/graph_search/astar.cpp
     planning/sampling_based/rrt.cpp
     planning/sampling_based/rrt_star.cpp

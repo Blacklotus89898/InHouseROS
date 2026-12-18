@@ -49,6 +49,8 @@ add_executable(ihrs_algo_tests
     algo/test_planners.cpp
     algo/test_elevation_map.cpp
     algo/test_traversability.cpp
+    algo/test_reach_arm.cpp
+    algo/test_bumps.cpp
 )
 target_link_libraries(ihrs_algo_tests PRIVATE ihrs::algo GTest::gtest_main)
 gtest_discover_tests(ihrs_algo_tests TIMEOUT 60)

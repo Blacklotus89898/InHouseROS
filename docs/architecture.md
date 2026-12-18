@@ -349,6 +349,14 @@ and a cost per cell, blocking what is too steep
 ([ADR 0023](adr/0023-elevation-map-is-a-2-5d-grid.md)). The demo robot's 3D rover uses them
 ([design](design/rover-3d-terrain.md)).
 
+`perception::findBumps()` finds small objects in such a map: groups of cells standing above
+the median of a ring of cells around them, no wider than 30 cm
+([ADR 0025](adr/0025-find-small-objects-as-bumps.md)).
+`kinematics::solveReach()` solves a 5-joint reaching arm (waist, shoulder, elbow, wrist pitch,
+wrist roll) in closed form, and `reachArmPoints()` is its forward kinematics
+([ADR 0024](adr/0024-solve-reaching-arm-ik-exactly.md)). The demo rover's arm collects rocks
+with both ([design](design/rover-arm.md)).
+
 ```mermaid
 flowchart LR
     PERCEPTION["perception\noccupancy / voxel /\nelevation grids"] --> LOCALIZATION["localization\nKalman, particle filter"]
