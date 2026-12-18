@@ -5,7 +5,7 @@ project(UsesInHouseROS LANGUAGES CXX)
 find_package(InHouseROS REQUIRED)
 
 # Our warning flags are our business, not our users'.
-foreach(lib core ipc transport bridge)
+foreach(lib core ipc transport bridge algo)
   get_target_property(options ihrs::${lib} INTERFACE_COMPILE_OPTIONS)
   get_target_property(links ihrs::${lib} INTERFACE_LINK_LIBRARIES)
   if(options OR "${links}" MATCHES "warnings")
@@ -14,4 +14,4 @@ foreach(lib core ipc transport bridge)
 endforeach()
 
 add_executable(consumer main.cpp)
-target_link_libraries(consumer PRIVATE ihrs::bridge)
+target_link_libraries(consumer PRIVATE ihrs::bridge ihrs::algo)

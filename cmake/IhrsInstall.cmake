@@ -1,6 +1,7 @@
 # Installs a library so that other projects can use it as ihrs::<name>.
 #
-#   ihrs_install_library(<name>)   target ihrs_<name>, headers in include/
+#   ihrs_install_library(<name> [EXCLUDE <pattern>...])
+#       target ihrs_<name>, headers in include/ except those matching a pattern
 #
 # Does nothing when IHRS_INSTALL is off. The package files are added at the end
 # by ihrs_install_package().
@@ -12,11 +13,17 @@ function(ihrs_install_library name)
   if(NOT IHRS_INSTALL)
     return()
   endif()
+  cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "EXCLUDE")
+  set(excludes)
+  foreach(pattern IN LISTS arg_EXCLUDE)
+    list(APPEND excludes PATTERN "${pattern}" EXCLUDE)
+  endforeach()
   set_target_properties(ihrs_${name} PROPERTIES EXPORT_NAME ${name})
   install(TARGETS ihrs_${name} EXPORT InHouseROSTargets
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
   install(DIRECTORY include/ihrs DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-    PATTERN "webrtc_*" EXCLUDE) # ihrs::transport_webrtc is not installed
+    PATTERN "webrtc_*" EXCLUDE # ihrs::transport_webrtc is not installed
+    ${excludes})
 endfunction()
 
 function(ihrs_install_package)

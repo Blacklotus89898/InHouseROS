@@ -327,8 +327,10 @@ dependencies are found; see the [guide](guides/optional-transports.md).
 ## 6. Algorithm library (`ihrs::algo`)
 
 Domain modules follow the sense-think-act loop and depend only on Eigen
-(header-only) plus the standard library; the SDL2 visualizer is optional and
-private to the library.
+(header-only) plus the standard library. `cmake --install` puts the Eigen headers the
+library was built with next to it, since its public types are Eigen matrices
+([ADR 0020](adr/0020-install-algo-with-its-eigen.md)). The SDL2 visualizer is a separate
+target, `ihrs_algo_viz`, for the examples only; it is not installed.
 
 ```mermaid
 flowchart LR
