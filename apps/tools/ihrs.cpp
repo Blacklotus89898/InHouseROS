@@ -598,7 +598,10 @@ void play(const std::string& path, const std::vector<std::string>& args) {
                 if (wanted(*t)) {
                     auto& slot = rings[t->segment];
                     if (!slot || slot->element_size() != t->element_size) {
-                        // A topic recorded twice keeps its ring, unless its size changed.
+                        // A topic recorded twice keeps its ring, unless its size changed:
+                        // then the samples of the old size are not played any more.
+                        std::replace(by_id.begin(), by_id.end(), slot.get(),
+                                     static_cast<ihrs::ipc::RawRingPublisher*>(nullptr));
                         slot.reset();
                         slot = std::make_unique<ihrs::ipc::RawRingPublisher>(
                             t->segment, t->depth, t->element_size, t->topic, t->type);

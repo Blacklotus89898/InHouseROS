@@ -18,6 +18,8 @@
 #include <vector>
 #include <thread>
 
+#include "bag.hpp"
+
 using namespace std::chrono_literals;
 
 namespace {
@@ -390,5 +392,24 @@ TEST(IhrsToolTest, BagPlayRefusesATopicWithALivePublisherAndBadFiles) {
     out = run("bag info /etc/hostname");
     EXPECT_EQ(out.status, 1);
     EXPECT_HAS(out.text, "not an ihrs recording");
+    std::remove(file.c_str());
+}
+
+TEST(IhrsToolTest, BagPlaySkipsSamplesOfASegmentWhoseSizeChanged) {
+    // Not made by record, but a file may say so: /seg first with 8-byte samples, then 16.
+    const std::string segment = "/ihrs_test_tool_bag_resize_" + std::to_string(::getpid());
+    const std::string file = bag_file("resize");
+    {
+        ihrs::tools::BagWriter bag(file);
+        const auto small = bag.add_topic(8, 4, segment, "/tool/resize", "Small");
+        const auto big = bag.add_topic(16, 4, segment, "/tool/resize", "Pose");
+        const std::vector<std::byte> eight(8), sixteen(16);
+        bag.add_sample(small, 0, eight); // ring of the old size is gone by now
+        bag.add_sample(big, 1000, sixteen);
+        bag.add_sample(small, 2000, eight);
+    }
+    const Output out = run("bag play " + file);
+    EXPECT_EQ(out.status, 0) << out.text;
+    EXPECT_HAS(out.text, "played 1 samples");
     std::remove(file.c_str());
 }
