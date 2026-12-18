@@ -69,7 +69,7 @@ cells by 8-neighbours and drops groups too wide to be a small object.
   tool's roll in the base frame). Elbow up: elbow ≤ 0. Shoulder pivot at (0, 0, base_height).
   Joint results wrapped to (−π, π] before the limit check.
 
-- [ ] **Step 1: failing tests** (`ReachArm.*`), geometry {0.1, 0.35, 0.30, 0.18}, limits
+- [x] **Step 1: failing tests** (`ReachArm.*`), geometry {0.1, 0.35, 0.30, 0.18}, limits
   waist ±π, shoulder [−0.5, 2.5], elbow [−2.8, 0], wrist_pitch [−2.5, 2.5], roll ±π:
   - `ForwardOfSolveIsTarget`: for ρ in {0.3, 0.45, 0.6, 0.7}, z in {−0.35, −0.2, 0, 0.2},
     yaw in {−2, −0.5, 0, 1, 3}: target = (ρ cos yaw, ρ sin yaw, z), pitch π/2, roll 0.3 →
@@ -84,12 +84,12 @@ cells by 8-neighbours and drops groups too wide to be a small object.
     pitch 0 → value, elbow 0 within 1e-9, no NaN.
   - `StraightBelow`: target (0, 0, −0.3), pitch π/2 → nullopt or forward(solution) = target.
   - `NonFiniteIsNullopt`: NaN in the target or the pitch → nullopt.
-- [ ] **Step 2:** `cmake --build --preset debug -j && ctest --preset debug -R ReachArm`
+- [x] **Step 2:** `cmake --build --preset debug -j && ctest --preset debug -R ReachArm`
   Expected: build fails (no header).
-- [ ] **Step 3:** implement (closed form as in the Architecture line; clamp the elbow's cosine to
+- [x] **Step 3:** implement (closed form as in the Architecture line; clamp the elbow's cosine to
   [−1, 1] only when within 1e-9 of it, otherwise nullopt).
-- [ ] **Step 4:** same command. Expected: all `ReachArm.*` pass.
-- [ ] **Step 5: Commit** `feat: exact IK for a reaching arm`.
+- [x] **Step 4:** same command. Expected: all `ReachArm.*` pass.
+- [x] **Step 5: Commit** `feat: exact IK for a reaching arm`.
 
 ### Task 2: Bumps in a height map
 
@@ -117,7 +117,7 @@ cells by 8-neighbours and drops groups too wide to be a small object.
   Size = largest distance between two cell centres of the group + resolution. Results sorted by
   `top` x, then y (stable output for tests and ids).
 
-- [ ] **Step 1: failing tests** (`Bumps.*`) on 6 × 6 m maps at 0.1 m, origin (−3, −3):
+- [x] **Step 1: failing tests** (`Bumps.*`) on 6 × 6 m maps at 0.1 m, origin (−3, −3):
   - `FindsABumpOnFlat`: flat 0, cells (30,30),(31,30),(30,31),(31,31) at 0.1 → one bump,
     top within 0.1 of (0.05, 0.05) and z 0.1, size ≤ 0.25, cells 4.
   - `FindsABumpOnASlope`: plane z = tan(15°)·x plus the same 4 cells raised by 0.1 → one bump
@@ -128,12 +128,12 @@ cells by 8-neighbours and drops groups too wide to be a small object.
   - `NeedsKnownRing`: a raised cell whose ring is all unknown (NaN) except 3 cells → none.
   - `EmptyAndTinyMaps`: all unknown → none; a 1 × 1 map → none.
   - `TwoBumpsSorted`: two separate bumps → two results, sorted by x.
-- [ ] **Step 2:** `ctest --preset debug -R Bumps` after build. Expected: build fails.
-- [ ] **Step 3:** implement: per known cell, collect known ring heights, need
+- [x] **Step 2:** `ctest --preset debug -R Bumps` after build. Expected: build fails.
+- [x] **Step 3:** implement: per known cell, collect known ring heights, need
   `min_ring_cells`, raised if height − median > `min_rise`; flood-fill raised cells (8-way);
   measure; drop groups with size > `max_size`.
-- [ ] **Step 4:** Expected: all `Bumps.*` pass.
-- [ ] **Step 5: Commit** `feat: find small objects as bumps in a height map`.
+- [x] **Step 4:** Expected: all `Bumps.*` pass.
+- [x] **Step 5: Commit** `feat: find small objects as bumps in a height map`.
 
 ### Task 3: Docs and full checks
 
@@ -144,10 +144,10 @@ cells by 8-neighbours and drops groups too wide to be a small object.
   `docs/roadmap.md` (Known gaps: `Arm3D` and `SixLinkArm` have no tests),
   `docs/adr/README.md` if it lists ADRs.
 
-- [ ] **Step 1:** write both ADRs (context, decision, consequences; the alternatives from the
+- [x] **Step 1:** write both ADRs (context, decision, consequences; the alternatives from the
   design: iterative IK, MuJoCo's tools; raw-point clustering, a camera).
-- [ ] **Step 2:** clang-format the new files; debug, sanitize, tsan, minimal presets build;
+- [x] **Step 2:** clang-format the new files; debug, sanitize, tsan, minimal presets build;
   ctest debug, sanitize, tsan. Expected: all pass.
-- [ ] **Step 3: Commit** `docs: ADRs for the reaching arm and bumps`; push `feat/reach-arm`,
+- [x] **Step 3: Commit** `docs: ADRs for the reaching arm and bumps`; push `feat/reach-arm`,
   open the PR (design and this plan included), wait for CI, merge (InHouseROS PRs may be
   merged). Ask the user before releasing v0.11.0.
