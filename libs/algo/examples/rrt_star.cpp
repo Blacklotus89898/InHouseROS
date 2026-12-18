@@ -2,6 +2,18 @@
 #include <vector>
 #include <iostream>
 #include "ihrs/algo/planning/sampling_based/rrt_star.hpp"
+#include "ihrs/algo/planning/space.hpp"
+// The window as a planning space, with the obstacles as discs.
+static ihrs::algo::planning::Space windowSpace(const std::vector<ihrs::algo::Vector2>& obstacles,
+                                               double radius) {
+    ihrs::algo::planning::Space space;
+    space.min = ihrs::algo::Vector2(0, 0);
+    space.max = ihrs::algo::Vector2(800, 600);
+    space.is_free = ihrs::algo::planning::outsideCircles(obstacles, radius);
+    space.resolution = 2.0; // pixels
+    return space;
+}
+
 
 using namespace ihrs::algo;
 using namespace ihrs::algo::planning;
@@ -49,7 +61,7 @@ int main() {
 
         if(needs_plan) {
             // Plan runs fully in one frame (might pause briefly)
-            path = planner.plan(start, goal, obstacles, OBSTACLE_RADIUS);
+            path = planner.plan(windowSpace(obstacles, OBSTACLE_RADIUS), start, goal);
             needs_plan = false;
         }
 

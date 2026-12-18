@@ -17,6 +17,7 @@ set(IHRS_ALGO_SOURCES
     planning/sampling_based/rrt.cpp
     planning/sampling_based/rrt_star.cpp
     planning/sampling_based/prm.cpp
+    planning/space.cpp
 )
 
 add_library(ihrs_algo ${IHRS_ALGO_SOURCES})

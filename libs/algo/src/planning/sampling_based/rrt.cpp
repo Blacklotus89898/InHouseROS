@@ -1,165 +1,88 @@
 #include "ihrs/algo/planning/sampling_based/rrt.hpp"
-#include <cmath>
-#include <cstdlib> // for rand()
+#include <algorithm>
 #include <limits>
-#include <algorithm> // for reverse
 
 namespace ihrs::algo::planning {
 
-    RRT::RRT(double step_size, int max_iter) 
-        : step_size_(step_size), max_iter_(max_iter) {}
+    RRT::RRT(double step_size, int max_iter, double goal_bias, std::uint32_t seed)
+        : step_size_(step_size), max_iter_(max_iter), goal_bias_(goal_bias), random_(seed) {}
 
-    // Helper to calculate distance squared
-    double distSq(Vector2 a, Vector2 b) {
-        double dx = a.x() - b.x();
-        double dy = a.y() - b.y();
-        return dx*dx + dy*dy;
-    }
-
-    int RRT::getNearestNodeIndex(Vector2 point) {
-        int min_idx = -1;
+    int RRT::getNearestNodeIndex(Vector2 point) const {
+        int min_idx = 0;
         double min_dist = std::numeric_limits<double>::max();
-
-        for (size_t i = 0; i < nodes_.size(); ++i) {
-            double d = distSq(nodes_[i].pos, point);
+        for (std::size_t i = 0; i < nodes_.size(); ++i) {
+            const double d = (nodes_[i].pos - point).squaredNorm();
             if (d < min_dist) {
                 min_dist = d;
-                min_idx = i;
+                min_idx = static_cast<int>(i);
             }
         }
         return min_idx;
     }
 
-    bool RRT::checkCollision(Vector2 a, Vector2 b, 
-                             const std::vector<Vector2>& obstacles, double radius) {
-        // Simple collision: Check if endpoints or midpoint hit an obstacle
-        // In pro code, you'd use line-circle intersection.
-        for (const auto& obs : obstacles) {
-            // Check A
-            if (distSq(a, obs) < radius*radius) return true;
-            // Check B
-            if (distSq(b, obs) < radius*radius) return true;
-        }
-        return false;
+    Vector2 RRT::sample() {
+        std::uniform_real_distribution<double> unit(0.0, 1.0);
+        if (unit(random_) < goal_bias_) return goal_;
+        return Vector2(space_.min.x() + unit(random_) * (space_.max.x() - space_.min.x()),
+                       space_.min.y() + unit(random_) * (space_.max.y() - space_.min.y()));
     }
 
-    std::vector<Vector2> RRT::plan(Vector2 start, Vector2 goal, 
-                                   const std::vector<Vector2>& obstacles, 
-                                   double obs_radius) {
-        nodes_.clear();
-        nodes_.push_back({start, -1}); // Root
-
-        // Random Generator Range (Assume 800x600 screen)
-        // ideally passed in, but hardcoded for demo simplicity
-        int width = 800, height = 600;
-
-        for (int i = 0; i < max_iter_; ++i) {
-            // 1. Random Sampling
-            // 10% Goal Bias: Sometimes pick the goal directly to speed up search
-            Vector2 rand_point;
-            if (rand() % 100 < 10) {
-                rand_point = goal;
-            } else {
-                rand_point = Vector2(rand() % width, rand() % height);
-            }
-
-            // 2. Find Nearest
-            int nearest_idx = getNearestNodeIndex(rand_point);
-            Vector2 nearest_pos = nodes_[nearest_idx].pos;
-
-            // 3. Steer (Move step_size towards random point)
-            Vector2 direction = rand_point - nearest_pos;
-            double len = direction.norm();
-            
-            // Normalize and scale
-            if (len > step_size_) {
-                direction = direction * (step_size_ / len);
-            }
-            Vector2 new_pos = nearest_pos + direction;
-
-            // 4. Collision Check
-            if (!checkCollision(nearest_pos, new_pos, obstacles, obs_radius)) {
-                // Add Node
-                nodes_.push_back({new_pos, nearest_idx});
-
-                // 5. Check Goal
-                if (distSq(new_pos, goal) < (step_size_ * step_size_)) {
-                    // Goal Reached! Backtrack path
-                    std::vector<Vector2> path;
-                    path.push_back(goal);
-                    int curr = nodes_.size() - 1;
-                    while (curr != -1) {
-                        path.push_back(nodes_[curr].pos);
-                        curr = nodes_[curr].parent_index;
-                    }
-                    std::reverse(path.begin(), path.end());
-                    return path;
-                }
-            }
-        }
-
-        return {}; // Failed
-    }
-    void RRT::reset(Vector2 start, Vector2 goal) {
-        nodes_.clear();
-        nodes_.push_back({start, -1});
+    void RRT::reset(const Space& space, Vector2 start, Vector2 goal) {
+        space_ = space;
         start_ = start;
         goal_ = goal;
+        nodes_.clear();
+        nodes_.push_back({start, -1});
         goal_reached_ = false;
+        valid_ = space_.pointFree(start) && space_.pointFree(goal);
     }
 
-    bool RRT::step(const std::vector<Vector2>& obstacles, double obs_radius) {
-        if (goal_reached_) return true;
+    bool RRT::step() {
+        if (goal_reached_ || !valid_) return goal_reached_;
 
-        // 1. Random Sample
-        int width = 800, height = 600; // Hardcoded map size for demo
-        Vector2 rand_point;
-        if (rand() % 100 < 5) { // 5% Goal Bias
-            rand_point = goal_;
-        } else {
-            rand_point = Vector2(rand() % width, rand() % height);
+        // 1. Random Sample, 2. Find Nearest
+        const Vector2 target = sample();
+        const int nearest_idx = getNearestNodeIndex(target);
+        const Vector2 nearest_pos = nodes_[nearest_idx].pos;
+
+        // 3. Steer: at most step_size towards the sample
+        Vector2 diff = target - nearest_pos;
+        const double dist = diff.norm();
+        if (dist < 1e-12) return false;
+        const Vector2 new_pos = dist > step_size_ ? nearest_pos + diff * (step_size_ / dist) : target;
+
+        // 4. Collision Check, along the whole branch
+        if (!space_.segmentFree(nearest_pos, new_pos)) return false;
+        nodes_.push_back({new_pos, nearest_idx});
+
+        // 5. Check Goal: close, and in sight
+        if ((new_pos - goal_).norm() <= step_size_ && space_.segmentFree(new_pos, goal_)) {
+            goal_reached_ = true;
         }
-
-        // 2. Find Nearest
-        int nearest_idx = getNearestNodeIndex(rand_point);
-        Vector2 nearest_pos = nodes_[nearest_idx].pos;
-
-        // 3. Steer
-        Vector2 diff = rand_point - nearest_pos;
-        double dist = diff.norm();
-        
-        Vector2 new_pos = nearest_pos;
-        if (dist > step_size_) {
-            new_pos = nearest_pos + (diff / dist) * step_size_;
-        } else {
-            new_pos = rand_point;
-        }
-
-        // 4. Collision Check
-        if (!checkCollision(nearest_pos, new_pos, obstacles, obs_radius)) {
-            nodes_.push_back({new_pos, nearest_idx});
-
-            // 5. Check Goal
-            if ((new_pos - goal_).norm() < step_size_) {
-                goal_reached_ = true;
-                return true;
-            }
-        }
-        return false;
+        return goal_reached_;
     }
 
     std::vector<Vector2> RRT::getPath() const {
         if (!goal_reached_) return {};
-
         std::vector<Vector2> path;
-        path.push_back(goal_);
-        
-        int curr = nodes_.size() - 1;
-        while (curr != -1) {
+        if (nodes_.back().pos != goal_) path.push_back(goal_);
+        for (int curr = static_cast<int>(nodes_.size()) - 1; curr != -1;
+             curr = nodes_[curr].parent_index) {
             path.push_back(nodes_[curr].pos);
-            curr = nodes_[curr].parent_index;
         }
         std::reverse(path.begin(), path.end());
         return path;
+    }
+
+    std::vector<Vector2> RRT::plan(const Space& space, Vector2 start, Vector2 goal) {
+        reset(space, start, goal);
+        if (valid_ && space_.segmentFree(start, goal)) { // in sight already
+            goal_reached_ = true;
+            return {start, goal};
+        }
+        for (int i = 0; i < max_iter_ && valid_; ++i) {
+            if (step()) return getPath();
+        }
+        return {};
     }
 }
