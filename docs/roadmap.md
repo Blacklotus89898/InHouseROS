@@ -32,7 +32,8 @@ The demo robot (separate repository) drives the next features; see
 [the 3D rover design](design/rover-3d-terrain.md) and
 [automation and RL](design/rl-and-automation.md).
 
-1. [ ] Rover on hills: mapping and planning on terrain, viewer with real and captured maps.
+1. [x] Rover on hills: mapping and planning on terrain, viewer with real and captured maps
+   (demo PRs #6–#8).
 2. [ ] An arm on the rover, then pick-and-place.
 3. [ ] Automation: a scenario runner for unattended experiments, then missions.
 4. [ ] RL for one narrow job (rough-ground driving first), trained outside InHouseROS.
