@@ -80,6 +80,9 @@ public:
     UdpTopicSource(const UdpTopicSource&) = delete;
     UdpTopicSource& operator=(const UdpTopicSource&) = delete;
 
+    /// The port it receives on: the one the OS picked when constructed with port 0.
+    [[nodiscard]] int port() const { return receiver_->port(); }
+
 private:
     void feed(const std::string& datagram) {
         if (datagram.size() != sizeof(T)) {
