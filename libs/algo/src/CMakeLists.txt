@@ -14,6 +14,7 @@ set(IHRS_ALGO_SOURCES
     perception/occupancy_grid.cpp
     perception/voxel_grid.cpp
     perception/elevation_map.cpp
+    perception/traversability.cpp
     planning/graph_search/astar.cpp
     planning/sampling_based/rrt.cpp
     planning/sampling_based/rrt_star.cpp

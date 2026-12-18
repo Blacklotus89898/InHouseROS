@@ -10,6 +10,7 @@ The only list of planned work. Decisions are in [`adr/`](adr/README.md).
 - [x] `ihrs topic list`, `top`, `echo` and `hz` for topics of other processes ([ADR 0013](adr/0013-find-topics-through-ring-headers.md))
 - [x] `ihrs topic pub` to publish from the shell ([ADR 0019](adr/0019-pub-writes-rings-from-the-command-line.md))
 - [x] `ihrs bag record`, `play` and `info` ([ADR 0022](adr/0022-record-rings-as-bytes.md))
+- [x] Elevation map and traversability for rough ground ([ADR 0023](adr/0023-elevation-map-is-a-2-5d-grid.md))
 - [x] Typed topics with compile-time payload checks
 - [x] Shared-memory pub/sub with crash recovery
 - [x] Lock-free shared-memory ring buffer ([design](design/shm-ring-buffer.md))

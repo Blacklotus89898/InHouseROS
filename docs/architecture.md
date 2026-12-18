@@ -343,9 +343,15 @@ The sampling planners (PRM, RRT, RRT*) work in a `planning::Space`: a rectangle,
 `is_free` test and a resolution for testing edges, with a seeded random generator
 ([ADR 0021](adr/0021-planners-share-a-space.md)). A* works on a `GridMap`.
 
+For ground that is not flat, `perception::ElevationMap` keeps one height per cell, averaging
+3D points by their variance, and `perception::traversability()` turns it into a slope, a step
+and a cost per cell, blocking what is too steep
+([ADR 0023](adr/0023-elevation-map-is-a-2-5d-grid.md)). The demo robot's 3D rover uses them
+([design](design/rover-3d-terrain.md)).
+
 ```mermaid
 flowchart LR
-    PERCEPTION["perception\noccupancy / voxel grids"] --> LOCALIZATION["localization\nKalman, particle filter"]
+    PERCEPTION["perception\noccupancy / voxel /\nelevation grids"] --> LOCALIZATION["localization\nKalman, particle filter"]
     PERCEPTION --> PLANNING["planning\nA*, RRT, RRT*, PRM"]
     LOCALIZATION --> DECISION["decision\nFSM, MDP"]
     PLANNING --> CONTROL["control\nPID, pure pursuit, MPC"]
