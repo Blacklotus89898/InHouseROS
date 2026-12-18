@@ -19,8 +19,8 @@ class TCPReceiver {
 public:
     using Callback = std::function<void(const std::string&)>;
 
-    /// Binds and listens on `port` on all interfaces. Throws
-    /// std::runtime_error on socket/bind/listen failure.
+    /// Binds and listens on `port` on all interfaces; port 0 lets the OS pick a free one (see
+    /// port()). Throws std::runtime_error on socket/bind/listen failure.
     explicit TCPReceiver(int port, Callback callback);
 
     /// Closes all sockets (safe to call repeatedly).
@@ -35,6 +35,9 @@ public:
 
     /// Unblocks run() from another thread.
     void stop();
+
+    /// The port it listens on: the one the OS picked when constructed with port 0.
+    [[nodiscard]] int port() const { return port_; }
 
 private:
     /// Closes all sockets; safe to call repeatedly.

@@ -309,11 +309,13 @@ classDiagram
     class TCPReceiver {
         +run() void
         +stop() void
+        +port() int
     }
 
     class UDPReceiver {
         +run() void
         +stop() void
+        +port() int
     }
 
     PacketSender <|.. TCPSender
@@ -322,7 +324,9 @@ classDiagram
 
 Reliability model: TCP is byte-oriented (segments may be coalesced or split —
 frame the payload at the application layer), UDP is datagram-oriented (each
-`send()` is one datagram, silently dropped under loss).
+`send()` is one datagram, silently dropped under loss). A receiver built with port 0 binds
+a free port chosen by the OS and reports it through `port()`; the tests rely on this so that
+they never collide with a port already in use.
 
 Optional transports (ZeroMQ, MQTT, WebRTC) are compiled only when their
 dependencies are found; see the [guide](guides/optional-transports.md).

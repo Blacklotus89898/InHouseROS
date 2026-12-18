@@ -55,8 +55,8 @@ TEST(UdpBridgeTest, TopicThroughUdpLoopback) {
 
     // Two directions use two topics: wiring one topic to both sides of a
     // UDP bridge would feed back into itself.
-    bridge::UdpTopicSource<Sample> source(node, "/in", 44720);
-    bridge::UdpTopicSink<Sample> sink(node, "/out", "127.0.0.1", 44720);
+    bridge::UdpTopicSource<Sample> source(node, "/in", 0);
+    bridge::UdpTopicSink<Sample> sink(node, "/out", "127.0.0.1", source.port());
 
     std::atomic<int> received{0};
     std::atomic<int> max_seq{0};
@@ -94,8 +94,8 @@ TEST(UdpBridgeTest, LargePayloadThroughUdpLoopback) {
     core::Context ctx;
     auto node = ctx.create_node("big");
 
-    bridge::UdpTopicSource<BigSample> source(node, "/big_in", 44721);
-    bridge::UdpTopicSink<BigSample> sink(node, "/big_out", "127.0.0.1", 44721);
+    bridge::UdpTopicSource<BigSample> source(node, "/big_in", 0);
+    bridge::UdpTopicSink<BigSample> sink(node, "/big_out", "127.0.0.1", source.port());
 
     std::atomic<int> max_seq{0};
     std::atomic<bool> blob_ok{true};

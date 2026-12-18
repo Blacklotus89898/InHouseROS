@@ -20,8 +20,8 @@ public:
 
     using Callback = std::function<void(const std::string&)>;
 
-    /// Binds to `port` on all interfaces. Throws std::runtime_error on
-    /// socket/bind failure.
+    /// Binds to `port` on all interfaces; port 0 lets the OS pick a free one (see port()).
+    /// Throws std::runtime_error on socket/bind failure.
     UDPReceiver(int port, Callback callback);
 
     /// Closes the socket (safe to call repeatedly).
@@ -35,6 +35,9 @@ public:
 
     /// Unblocks run() from another thread.
     void stop();
+
+    /// The port it is bound to: the one the OS picked when constructed with port 0.
+    [[nodiscard]] int port() const { return port_; }
 
 private:
     int sock_;

@@ -32,6 +32,13 @@ TCPReceiver::TCPReceiver(int port, Callback callback)
         close();
         throw std::runtime_error("TCP listen failed");
     }
+
+    socklen_t len = sizeof(addr_);
+    if (::getsockname(fd, reinterpret_cast<sockaddr*>(&addr_), &len) < 0) {
+        close();
+        throw std::runtime_error("TCP getsockname failed");
+    }
+    port_ = ntohs(addr_.sin_port); // the port the OS chose, when asked for 0
 }
 
 TCPReceiver::~TCPReceiver() {

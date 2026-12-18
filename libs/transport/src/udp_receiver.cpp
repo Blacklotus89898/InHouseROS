@@ -27,6 +27,14 @@ UDPReceiver::UDPReceiver(int port, Callback callback)
         sock_ = -1;
         throw std::runtime_error("UDP bind failed");
     }
+
+    socklen_t len = sizeof(addr_);
+    if (getsockname(sock_, reinterpret_cast<sockaddr*>(&addr_), &len) < 0) {
+        ::close(sock_);
+        sock_ = -1;
+        throw std::runtime_error("UDP getsockname failed");
+    }
+    port_ = ntohs(addr_.sin_port); // the port the OS chose, when asked for 0
 }
 
 UDPReceiver::~UDPReceiver() {
