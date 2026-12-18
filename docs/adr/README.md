@@ -25,6 +25,7 @@ change a decision, write a new ADR and mark the old one superseded.
 | [0017](0017-sources-wait-for-their-publisher.md) | Let ring sources start before their publisher | Accepted |
 | [0018](0018-readers-choose-where-to-start.md) | Let ring readers start with the latest sample | Accepted |
 | [0019](0019-pub-writes-rings-from-the-command-line.md) | Let `ihrs topic pub` write rings without a C++ type | Accepted |
+| [0020](0020-install-algo-with-its-eigen.md) | Install `ihrs::algo` with the Eigen headers it was built with | Accepted |
 
 ADRs 0004–0009 record decisions made in September 2026 and were written down
 later, so their dates are older than 0001–0003.

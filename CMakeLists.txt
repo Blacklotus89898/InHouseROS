@@ -61,7 +61,7 @@ add_subdirectory(libs/transport)
 add_subdirectory(libs/bridge)
 add_subdirectory(libs/algo)
 
-ihrs_install_package() # everything above except ihrs::algo
+ihrs_install_package()
 
 # ---------------------------------------------------------------------------
 # Applications & tests

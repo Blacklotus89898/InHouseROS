@@ -17,25 +17,32 @@ set(IHRS_ALGO_SOURCES
     planning/sampling_based/rrt.cpp
     planning/sampling_based/rrt_star.cpp
     planning/sampling_based/prm.cpp
-    simulators/viz/graph_visualizer.cpp
 )
 
 add_library(ihrs_algo ${IHRS_ALGO_SOURCES})
 add_library(ihrs::algo ALIAS ihrs_algo)
 
 target_include_directories(ihrs_algo PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/../include
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../include>
 )
+# Eigen is part of the public API (ihrs/algo/common/types.hpp), so it is installed
+# with ihrs::algo: users get the exact version it was built with.
 target_include_directories(ihrs_algo SYSTEM PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/Eigen
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../third_party/Eigen>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/ihrs/third_party/eigen3>
 )
+target_compile_features(ihrs_algo PUBLIC cxx_std_20)
+target_link_libraries(ihrs_algo PRIVATE $<BUILD_INTERFACE:ihrs_warnings_legacy>)
 
-target_link_libraries(ihrs_algo PUBLIC ihrs_warnings_legacy)
-
-# SDL2 is only required by the visualizer back-end
+# The SDL2 window for graphs: only for the examples, never installed.
 find_package(SDL2 QUIET)
 if(SDL2_FOUND)
-    target_link_libraries(ihrs_algo PRIVATE ${SDL2_LIBRARIES})
-    target_include_directories(ihrs_algo PRIVATE ${SDL2_INCLUDE_DIRS})
-    target_compile_definitions(ihrs_algo PRIVATE IHRS_HAS_SDL2=1)
+    add_library(ihrs_algo_viz simulators/viz/graph_visualizer.cpp)
+    target_link_libraries(ihrs_algo_viz PUBLIC ihrs_algo PRIVATE ihrs_warnings_legacy)
+    if(TARGET SDL2::SDL2)
+        target_link_libraries(ihrs_algo_viz PUBLIC SDL2::SDL2)
+    else()
+        target_link_libraries(ihrs_algo_viz PUBLIC ${SDL2_LIBRARIES})
+        target_include_directories(ihrs_algo_viz PUBLIC ${SDL2_INCLUDE_DIRS})
+    endif()
 endif()

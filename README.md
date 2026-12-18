@@ -101,8 +101,8 @@ find_package(InHouseROS REQUIRED)   # with -DCMAKE_PREFIX_PATH=$HOME/.local
 target_link_libraries(my_robot PRIVATE ihrs::bridge)
 ```
 
-This installs `ihrs::core`, `ihrs::ipc`, `ihrs::transport`, `ihrs::bridge` and the
-`ihrs` tool, but not `ihrs::algo` or the optional transports.
+This installs `ihrs::core`, `ihrs::ipc`, `ihrs::transport`, `ihrs::bridge`, `ihrs::algo`
+(with the Eigen headers it uses) and the `ihrs` tool, but not the optional transports.
 
 ## How it fits together
 
