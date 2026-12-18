@@ -181,3 +181,46 @@ TEST(RawRingSubscriberTest, HeaderChangedAfterAttachIsIgnored) {
     EXPECT_EQ(sub.info().element_size, sizeof(robot::Wheel));
     EXPECT_EQ(sub.info().capacity, 4u);
 }
+
+TEST(RawRingPublisherTest, TypedSubscribersReadItsSamples) {
+    RawRingPublisher pub("/ihrs_test_raw_pub", 4, sizeof(robot::Wheel), "/raw/pub",
+                         "f64,i32,str3");
+    ShmRingSubscriber<robot::Wheel> sub("/ihrs_test_raw_pub");
+    const robot::Wheel sent{2.5, 7, {'x', 'y', 'z'}};
+    std::vector<std::byte> bytes(sizeof(sent));
+    std::memcpy(bytes.data(), &sent, sizeof(sent));
+    pub.publish(bytes);
+    robot::Wheel got{};
+    ASSERT_EQ(sub.receive(got, 1s), Recv::Got);
+    EXPECT_EQ(got.speed, 2.5);
+    EXPECT_EQ(got.id, 7);
+    EXPECT_EQ(std::string(got.tag, 3), "xyz");
+
+    const RingInfo info = inspect_ring("/ihrs_test_raw_pub").value();
+    EXPECT_EQ(info.topic, "/raw/pub");
+    EXPECT_EQ(info.type, "f64,i32,str3");
+    EXPECT_EQ(info.capacity, 4U);
+    EXPECT_EQ(info.published, 1U);
+}
+
+TEST(RawRingPublisherTest, OddSizesWrapAroundTheRing) {
+    RawRingPublisher pub("/ihrs_test_raw_odd", 2, 13);
+    RawRingSubscriber sub("/ihrs_test_raw_odd");
+    std::vector<std::byte> got;
+    for (int i = 0; i < 5; ++i) {
+        const std::vector<std::byte> sent(13, std::byte(i + 1));
+        pub.publish(sent);
+        ASSERT_EQ(sub.receive(got, 1s), Recv::Got);
+        EXPECT_EQ(got, sent);
+    }
+}
+
+TEST(RawRingPublisherTest, RefusesBadSizesAndASecondPublisher) {
+    EXPECT_THROW(RawRingPublisher("/ihrs_test_raw_bad", 3, 8), std::invalid_argument);
+    EXPECT_THROW(RawRingPublisher("/ihrs_test_raw_bad", 4, 0), std::invalid_argument);
+    EXPECT_THROW(RawRingPublisher("/ihrs_test_raw_bad", std::size_t{1} << 62, 8),
+                 std::invalid_argument);
+    RawRingPublisher pub("/ihrs_test_raw_bad", 4, 8);
+    EXPECT_THROW(RawRingPublisher("/ihrs_test_raw_bad", 4, 8), std::runtime_error);
+    EXPECT_THROW(pub.publish(std::vector<std::byte>(7)), std::invalid_argument);
+}

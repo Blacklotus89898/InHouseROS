@@ -4,7 +4,9 @@
 #include <ihrs/ipc/ring_info.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
+#include <csignal>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -38,6 +40,8 @@ constexpr std::string_view kUsage =
     "  top [options]               all topics with their rate and latest sample, live\n"
     "  echo <topic> [options]      print samples as they arrive\n"
     "  hz <topic> [--for seconds]  samples per second, measured every second\n"
+    "  pub <topic> <values...> [options]\n"
+    "                              publish the same sample again and again\n"
     "\n"
     "Options of echo:\n"
     "  --count n     stop after n samples\n"
@@ -48,6 +52,16 @@ constexpr std::string_view kUsage =
     "Options of top:\n"
     "  --as topic=fields  decode the samples of one topic; may be repeated\n"
     "  --for seconds      stop after this time\n"
+    "\n"
+    "Options of pub:\n"
+    "  --as fields     the fields of the values; needed for a new topic, and checked\n"
+    "                  against the size of an existing one\n"
+    "  --rate hz       samples per second (default 10)\n"
+    "  --count n       stop after n samples (default: at Ctrl+C)\n"
+    "  --segment name  the shared-memory segment of a new topic (default: the topic)\n"
+    "  --depth n       samples the ring of a new topic keeps (default 16)\n"
+    "pub takes over a topic whose publisher has died, and refuses one that has a\n"
+    "live publisher. Values may be negative: -0.5.\n"
     "\n"
     "<topic> is a name from `list`: the topic or its segment.\n";
 
@@ -176,6 +190,134 @@ void hz(const std::string& topic, std::optional<std::uint64_t> seconds) {
         }
         then = now;
         before = info.published;
+    }
+}
+
+std::atomic<bool> g_stop{false}; // set by Ctrl+C
+
+struct PubOptions {
+    std::vector<std::string> values;
+    std::optional<FieldFormat> format;
+    std::string format_text;
+    double rate = 10;
+    std::optional<std::uint64_t> count;
+    std::optional<std::string> segment;
+    std::uint64_t depth = 16;
+};
+
+PubOptions parse_pub(const std::vector<std::string>& args) {
+    PubOptions o;
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        const std::string& arg = args[i];
+        if (arg.rfind("--", 0) != 0) {
+            o.values.push_back(arg);
+            continue;
+        }
+        if (i + 1 == args.size()) {
+            throw UsageError(arg + " needs a value");
+        }
+        const std::string& value = args[++i];
+        if (arg == "--as") {
+            o.format.emplace(value);
+            o.format_text = value;
+        } else if (arg == "--rate") {
+            double hz = 0;
+            const char* end = value.data() + value.size();
+            const auto [ptr, error] = std::from_chars(value.data(), end, hz);
+            if (error != std::errc{} || ptr != end || !(hz > 0) || hz > 1e6) {
+                throw UsageError("--rate needs a number of samples per second above 0, got '" +
+                                 value + "'");
+            }
+            o.rate = hz;
+        } else if (arg == "--count") {
+            o.count = parse_positive(arg, value);
+        } else if (arg == "--segment") {
+            o.segment = value;
+        } else if (arg == "--depth") {
+            o.depth = parse_positive(arg, value);
+        } else {
+            throw UsageError("unknown option " + arg);
+        }
+    }
+    return o;
+}
+
+/// Where `pub` writes, and what.
+struct PubTarget {
+    std::string segment;
+    std::uint64_t depth;
+    std::string topic;
+    std::string type;
+    FieldFormat format;
+};
+
+/// The dead ring carrying `name`, or a new one.
+PubTarget find_pub_target(const std::string& name, const PubOptions& o) {
+    std::vector<RingInfo> found = ihrs::ipc::list_rings();
+    std::erase_if(found, [&](const RingInfo& r) {
+        return r.segment != name && r.topic != name && (!o.segment || r.segment != *o.segment);
+    });
+    for (const RingInfo& r : found) {
+        if (r.publisher_alive) {
+            throw std::runtime_error("'" + name + "' already has a publisher (segment " +
+                                     r.segment + "); stop it first");
+        }
+    }
+    if (found.size() > 1) {
+        throw std::runtime_error("several dead rings carry '" + name +
+                                 "'; name one segment with --segment");
+    }
+    if (found.empty()) {
+        if (!o.format) {
+            throw std::runtime_error("no topic '" + name + "' yet: say what to send with --as");
+        }
+        const std::string segment = o.segment.value_or(name);
+        if (segment.size() < 2 || segment[0] != '/' ||
+            segment.find('/', 1) != std::string::npos) {
+            throw UsageError("a segment name is '/' and a name without '/', got '" + segment +
+                             "'; pick one with --segment");
+        }
+        return {segment, o.depth, name, o.format_text, *o.format};
+    }
+    const RingInfo& r = found.front();
+    std::optional<FieldFormat> format = o.format;
+    if (!format) {
+        try {
+            format.emplace(r.type); // a ring made by `pub` is typed by its fields
+        } catch (const std::invalid_argument&) {
+            throw std::runtime_error("the type of '" + name + "' is " + printable(r.type) +
+                                     ": say what to send with --as");
+        }
+    }
+    if (format->size() != r.element_size) {
+        throw std::runtime_error("the fields describe " + std::to_string(format->size()) +
+                                 " bytes, but '" + name + "' carries " +
+                                 std::to_string(r.element_size));
+    }
+    return {r.segment, r.capacity, r.topic, r.type, *format};
+}
+
+/// `args` are the arguments after `topic pub <topic>`.
+void pub(const std::string& name, const std::vector<std::string>& args) {
+    using Clock = std::chrono::steady_clock;
+    const PubOptions o = parse_pub(args);
+    const PubTarget target = find_pub_target(name, o);
+    const std::vector<std::byte> sample = target.format.parse(o.values);
+    ihrs::ipc::RawRingPublisher ring(target.segment, target.depth, sample.size(), target.topic,
+                                     target.type);
+
+    std::signal(SIGINT, [](int) { g_stop = true; });
+    std::signal(SIGTERM, [](int) { g_stop = true; });
+    const auto period = std::chrono::duration_cast<Clock::duration>(
+        std::chrono::duration<double>(1.0 / o.rate));
+    auto next = Clock::now();
+    for (std::uint64_t sent = 0; !g_stop && (!o.count || sent < *o.count); ++sent) {
+        ring.publish(sample);
+        next += period;
+        // Short sleeps, so that Ctrl+C stops it at once at any rate.
+        while (!g_stop && Clock::now() < next) {
+            std::this_thread::sleep_until(std::min(next, Clock::now() + 50ms));
+        }
     }
 }
 
@@ -337,6 +479,10 @@ void run(const std::vector<std::string>& args) {
     }
     if (command == "top") {
         top({args.begin() + 2, args.end()});
+        return;
+    }
+    if (command == "pub" && args.size() >= 3) {
+        pub(args[2], {args.begin() + 3, args.end()});
         return;
     }
     if ((command != "echo" && command != "hz") || args.size() < 3) {

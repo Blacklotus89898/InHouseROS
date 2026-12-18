@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <limits>
+#include <span>
 #include <stdexcept>
+#include <string>
 #include <system_error>
 #include <tuple>
 #include <utility>
@@ -39,6 +42,49 @@ RingInfo RawRingSubscriber::info() const {
             .capacity = reader().capacity(),
             .published = h.published.load(std::memory_order_acquire),
             .publisher_alive = publisher_alive()};
+}
+
+namespace {
+
+std::size_t checked_ring_size(std::size_t capacity, std::size_t element_size) {
+    if (!detail::valid_ring_capacity(capacity)) {
+        throw std::invalid_argument("ring capacity must be a power of two >= 2, got " +
+                                    std::to_string(capacity));
+    }
+    constexpr std::size_t kMaxElement = std::size_t{1} << 30; // the header stores 32 bits
+    if (element_size == 0 || element_size > kMaxElement) {
+        throw std::invalid_argument("ring element size must be 1 to 2^30 bytes, got " +
+                                    std::to_string(element_size));
+    }
+    const std::size_t stride = detail::slot_stride(element_size);
+    constexpr std::size_t kMaxBytes = std::numeric_limits<std::size_t>::max();
+    if (capacity > (kMaxBytes - sizeof(detail::RingHeader)) / stride) {
+        throw std::invalid_argument("ring of " + std::to_string(capacity) + " samples of " +
+                                    std::to_string(element_size) + " bytes is too large");
+    }
+    return sizeof(detail::RingHeader) + capacity * stride;
+}
+
+} // namespace
+
+RawRingPublisher::RawRingPublisher(std::string segment, std::size_t capacity,
+                                   std::size_t element_size, std::string_view topic,
+                                   std::string_view type)
+    : writer_size_(element_size),
+      segment_(std::move(segment), checked_ring_size(capacity, element_size),
+               detail::ShmSegment::Mode::CreateExclusive),
+      writer_((detail::init_byte_ring(segment_.data(), capacity, element_size, topic, type),
+               segment_.data()),
+              detail::RuntimeSize{element_size}) {}
+
+void RawRingPublisher::publish(std::span<const std::byte> sample) {
+    if (sample.size() != writer_size_) {
+        throw std::invalid_argument("a sample of " + std::to_string(sample.size()) +
+                                    " bytes for a ring of " + std::to_string(writer_size_) +
+                                    "-byte samples");
+    }
+    writer_.write(sample.data());
+    detail::futex_wake_all(static_cast<detail::RingHeader*>(segment_.data())->wake);
 }
 
 std::optional<RingInfo> inspect_ring(const std::string& segment) {

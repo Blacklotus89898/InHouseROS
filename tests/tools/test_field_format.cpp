@@ -88,3 +88,38 @@ TEST(HexDumpTest, ShowsOffsetsBytesAndText) {
               "0000  49 6e 48 6f 75 73 65 52 4f 53 20 72 69 6e 67 0a  |InHouseROS ring.|\n"
               "0010  21                                               |!|\n");
 }
+
+TEST(FieldFormatTest, ParsesValuesIntoTheLayoutItPrints) {
+    const FieldFormat format("f64x2,i32,u8,f32,str6");
+    EXPECT_EQ(format.value_count(), 6U);
+    const std::vector<std::byte> sample =
+        format.parse({"1.5", "-2e3", "-7", "255", "+0.25", "front"});
+    ASSERT_EQ(sample.size(), sizeof(Imu));
+    Imu imu{};
+    std::memcpy(&imu, sample.data(), sizeof(Imu));
+    EXPECT_EQ(imu.ax, 1.5);
+    EXPECT_EQ(imu.ay, -2000.0);
+    EXPECT_EQ(imu.seq, -7);
+    EXPECT_EQ(imu.flags, 255);
+    EXPECT_EQ(imu.temperature, 0.25F);
+    EXPECT_STREQ(imu.name, "front");
+    EXPECT_EQ(format.print(sample), "1.5 -2000 -7 255 0.25 \"front\"");
+}
+
+TEST(FieldFormatTest, RefusesValuesThatDoNotFit) {
+    const FieldFormat format("u8,i16,str3");
+    EXPECT_NO_THROW((void)format.parse({"0", "-32768", "ab"}));
+    for (const std::vector<std::string>& values : std::vector<std::vector<std::string>>{
+             {"0", "0"},             // too few
+             {"0", "0", "a", "b"},   // too many
+             {"256", "0", "a"},      // out of range
+             {"-1", "0", "a"},       // unsigned
+             {"1.5", "0", "a"},      // not whole
+             {"0", "", "a"},         // empty
+             {"0", "+-1", "a"},      // two signs
+             {"0", "0x10", "a"},     // hex
+             {"0", "0", "abc"},      // no room for the terminator
+         }) {
+        EXPECT_THROW((void)format.parse(values), std::invalid_argument) << values[0];
+    }
+}
