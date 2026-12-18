@@ -91,8 +91,17 @@ long way may go around it, and the arbiter has to weigh the two in front of the 
   with the pose it was taken from; misses are marked, not dropped),
   `/elevation_true` (the real height map, republished once a second for late subscribers).
 - Fixed 5 ms steps, sim time and speed exactly as `sim` does now.
-- `--view` opens a 3D window (GLFW + MuJoCo rendering) that follows the rover; without it the
-  program is headless, which is what tests and CI use.
+- `--view` opens a 3D window (MuJoCo rendering in an SDL2 window) that follows the rover;
+  without it the program is headless, which is what tests and CI use.
+- SDL2 rather than GLFW (decided while building, 2026-12-18). GLFW is what MuJoCo's samples and
+  its `simulate` app use, and is smaller. SDL2 won here because:
+  - the demo's 2D viewer already needs it and CI installs it, so it adds no dependency;
+  - its offscreen driver (`SDL_VIDEODRIVER=offscreen`) renders with no display, so the 3D view
+    can be tested and screenshotted headless; GLFW would need EGL or OSMesa for that;
+  - it reads gamepads, for driving the rover and the arm later.
+
+  The cost is MuJoCo's ready-made UI (panels, sliders), written for GLFW. If that is wanted
+  later, add GLFW as one more optional dependency for that view alone.
 
 ### Demo: mapping and planning on terrain (PR 3)
 
