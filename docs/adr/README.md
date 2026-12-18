@@ -28,6 +28,7 @@ change a decision, write a new ADR and mark the old one superseded.
 | [0020](0020-install-algo-with-its-eigen.md) | Install `ihrs::algo` with the Eigen headers it was built with | Accepted |
 | [0021](0021-planners-share-a-space.md) | Give the sampling planners one `Space`: bounds, a free-point test and a resolution | Accepted |
 | [0022](0022-record-rings-as-bytes.md) | Record topics as ring bytes in a file of our own | Accepted |
+| [0023](0023-elevation-map-is-a-2-5d-grid.md) | Map the ground as one height per cell, averaged by variance | Accepted |
 
 ADRs 0004–0009 record decisions made in September 2026 and were written down
 later, so their dates are older than 0001–0003.
