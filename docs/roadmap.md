@@ -34,7 +34,7 @@ The only list of planned work. Decisions are in [`adr/`](adr/README.md).
 - UDP packets carry no type or version tag. Rings check the element size only; their
   type name is for display.
 - `ihrs topic` sees shared-memory rings only, not topics that stay inside one process.
-- `ihrs::algo` has tests for math and PID only, and uses relaxed warnings.
+- `ihrs::algo` has tests for math, PID and the occupancy grid only, and uses relaxed warnings.
 - CI does not build the ZeroMQ, MQTT or WebRTC code.
 
 ## Not planned
