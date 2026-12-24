@@ -36,9 +36,10 @@ The demo robot (separate repository) drives the next features; see
    (demo PRs #6–#8).
 2. [x] An arm on the rover, then pick-and-place ([design](design/rover-arm.md)): the arm,
    `ihrs::algo` reaching and bumps (v0.11.0), rock finding, collecting, and the collector in
-   `viewer3d` with a CI test of whole pickups (demo PRs #9–#11, #13). Open, with rocks from
-   the lidar: about 1 pickup in 10 drops the rock beside the bin, and right after a pickup the
-   detector still lists the rock taken until the rover drives away.
+   `viewer3d` with a CI test of whole pickups (demo PRs #9–#11, #13), steadier with the rocks
+   from the lidar (demo PR #14: 8 runs in 10 make both pickups). Open, before lidar pickups
+   go into CI: grips that miss 3 times, a rock dropped beside the bin goes unnoticed, and the
+   detector sometimes loses rocks it saw from afar.
 3. [ ] Automation: a scenario runner for unattended experiments, then missions.
 4. [ ] RL for one narrow job (rough-ground driving first), trained outside InHouseROS.
 
