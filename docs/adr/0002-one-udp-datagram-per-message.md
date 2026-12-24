@@ -1,6 +1,6 @@
 # 0002. One UDP datagram per message, no length prefix
 
-- Status: Accepted
+- Status: Accepted; amended by [0026](0026-check-type-tags.md) (a type-tag header before the payload)
 - Date: 2026-12-14
 
 ## Context

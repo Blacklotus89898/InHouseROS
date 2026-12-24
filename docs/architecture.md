@@ -224,6 +224,10 @@ one datagram per message"]
     NET --> UDPSRC["UdpTopicSource"] --> BROKER
 ```
 
+Each UDP datagram starts with a 16-byte header holding a hash of the type's tag; a
+`UdpTopicSource<T>` drops and counts anything else
+([ADR 0026](adr/0026-check-type-tags.md)).
+
 The `bridge` app maps topics to endpoints from the command line over a
 per-binary type registry (`--shm-ring-out topic:segment:Type`,
 `--udp-in topic:port:Type`, ...).
@@ -258,7 +262,7 @@ removes it on destruction. Any number of `ShmRingSubscriber<T>` map it read-only
 ```mermaid
 flowchart LR
     subgraph SHM["/dev/shm/&lt;name&gt;"]
-        HEAD["header<br/>sizes, topic and type name,<br/>sample count, futex word"]
+        HEAD["header<br/>sizes, topic and type tag,<br/>sample count, futex word"]
         SLOTS["slots<br/>sequence number + sample"]
     end
     PUB["publisher process<br/>one ShmRingPublisher"] -->|never waits| SHM
@@ -276,6 +280,9 @@ flowchart LR
 - **Attaching waits**, up to a timeout, until the segment is sized and its header complete.
   Segments that other users own or can open are refused
   ([ADR 0003](adr/0003-shm-segment-attach-protocol.md)).
+- **The type is checked.** A subscriber refuses a ring of another size, or another type tag:
+  the type's name, plus `@<version>` when it declares `kTypeVersion`. Rings written by tools
+  carry no tag and are checked by size ([ADR 0026](adr/0026-check-type-tags.md)).
 
 Details: [design](design/shm-ring-buffer.md), [ADR 0010](adr/0010-shm-ring-buffer.md).
 

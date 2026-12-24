@@ -45,10 +45,10 @@ The demo robot (separate repository) drives the next features; see
 
 ## Toward industry use
 
-Planned, not started. Most valuable first:
+Most valuable first; ticked items are done:
 
-1. A type name and version in every ring header and UDP packet, checked when a reader
-   connects (today only the size is checked).
+1. [x] A type name and version in every ring header and UDP packet, checked when a reader
+   connects ([ADR 0026](adr/0026-check-type-tags.md)).
 2. Fix the `mux` start-up race ("segment smaller than expected", seen once in the demo's CI),
    and heartbeats so a stopped node is noticed.
 3. A sanitizer job in the demo's CI.
@@ -66,8 +66,8 @@ authentication on network transports, hardware drivers, and speed tracking in CI
 - The ring buffer is tested on x86-64 and ARM64, but its speed was only measured on x86-64.
 - Subscribers inside one process do not get samples published before they subscribed. Ring
   readers can ask for the latest one.
-- UDP packets carry no type or version tag. Rings check the element size only; their
-  type name is for display.
+- Type tags check names and versions, not fields: a changed layout under the same name and
+  version is not noticed. Rings written by tools are checked by size only.
 - `ihrs topic` sees shared-memory rings only, not topics that stay inside one process.
 - `ihrs::algo` has tests for math, PID, the occupancy grid, the planners, the elevation map,
   traversability, bumps and the reaching arm only, and uses relaxed warnings. `Arm3D` and
