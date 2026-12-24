@@ -40,3 +40,6 @@ type declares `static constexpr std::uint32_t kTypeVersion` above 0 (`robot::Whe
   version is not. Checking the fields themselves needs message schemas (roadmap).
 - UDP senders and receivers from before this change cannot talk to newer ones.
 - A type that moves to another namespace changes its tag: both sides must be rebuilt.
+- The name is the compiler's spelling: GCC and Clang may spell some template types
+  differently, so two programs built with different compilers can refuse each other on such
+  a type. Plain structs read the same.

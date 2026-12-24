@@ -8,7 +8,7 @@ wire callbacks to transports by hand. Header-only.
 | `ShmRingTopicSink<T>` | topic → shared-memory ring, every sample, written inside `publish()`; `QoS::depth` sets its size |
 | `ShmRingTopicSource<T>` | shared-memory ring → topic, read by the executor; waits for its publisher, also after a restart |
 | `UdpTopicSink<T>` | topic → UDP, one datagram per message |
-| `UdpTopicSource<T>` | UDP → topic; datagrams of the wrong size are dropped |
+| `UdpTopicSource<T>` | UDP → topic; datagrams that are not a `T` are dropped and counted |
 
 `T` must be trivially copyable, and both ends must be built with the same struct:
 nothing on the wire identifies the type yet. Sinks create their segment; sources
@@ -34,5 +34,6 @@ the types compiled into it:
 bridge --shm-ring-out /imu:/imu_ring:Imu --udp-in /cmd:9871:Text64
 ```
 
-Tests: `tests/bridge/`. Wire format:
-[ADR 0002](../../docs/adr/0002-one-udp-datagram-per-message.md).
+Tests: `tests/bridge/`. Wire format: a 16-byte header with the hash of the type's tag, then
+the payload ([ADR 0002](../../docs/adr/0002-one-udp-datagram-per-message.md),
+[ADR 0026](../../docs/adr/0026-check-type-tags.md)).
