@@ -249,7 +249,10 @@ sequenceDiagram
     E->>S: run the callback on the executor's thread
 ```
 
-`ShmRingTopicSink` is a direct subscriber: it runs inside `publish()`.
+`ShmRingTopicSink` is a direct subscriber: it runs inside `publish()`. It is also an
+`EventSource` due every 100 ms, which stamps a heartbeat into the ring's header, so a reader
+can tell a stuck program from a quiet one (`ShmRingTopicSource::stalled()`,
+[ADR 0027](adr/0027-heartbeats-in-ring-headers.md)).
 `ShmRingTopicSource` is an `EventSource`: the executor sleeps on it and serves it. Kernels
 before 5.16 cannot sleep on several futexes, so there a helper thread per source wakes the
 executor.
@@ -262,7 +265,7 @@ removes it on destruction. Any number of `ShmRingSubscriber<T>` map it read-only
 ```mermaid
 flowchart LR
     subgraph SHM["/dev/shm/&lt;name&gt;"]
-        HEAD["header<br/>sizes, topic and type tag,<br/>sample count, futex word"]
+        HEAD["header<br/>sizes, topic and type tag, heartbeat,<br/>sample count, futex word"]
         SLOTS["slots<br/>sequence number + sample"]
     end
     PUB["publisher process<br/>one ShmRingPublisher"] -->|never waits| SHM
@@ -276,7 +279,9 @@ flowchart LR
   it attached. One that falls behind gets the newest sample and a count of what it lost.
 - **Waiting is on a futex**, not by polling.
 - **A dead publisher is noticed.** It holds a `flock()` on the segment, which the kernel
-  drops when the process dies. A new publisher then replaces the segment.
+  drops when the process dies. A new publisher then replaces the segment. **A stuck one is
+  noticed too**, when it beats (`ShmRingPublisher::beat()`): readers see how old the last beat
+  is ([ADR 0027](adr/0027-heartbeats-in-ring-headers.md)).
 - **Attaching waits**, up to a timeout, until the segment is sized and its header complete.
   Segments that other users own or can open are refused
   ([ADR 0003](adr/0003-shm-segment-attach-protocol.md)).

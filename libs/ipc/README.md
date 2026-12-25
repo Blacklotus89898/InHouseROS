@@ -50,15 +50,21 @@ ShmRingSubscriber<Map> sub("/map", std::chrono::seconds(2), Start::Latest);
   Handle `SIGINT` yourself if you want it removed on Ctrl+C.
 - A subscriber throws `NoPublisherError` if the segment does not exist or is not ready
   within a timeout (2 s by default), and another `std::runtime_error` if it holds elements
-  of another size.
+  of another size or another type tag: the type's name, plus `@<version>` when it declares
+  `static constexpr std::uint32_t kTypeVersion`
+  ([ADR 0026](../../docs/adr/0026-check-type-tags.md)).
+  Rings written by tools (`ihrs topic pub`, bag replay) carry no tag and are checked by size.
+- `ShmRingPublisher::beat()` stamps a heartbeat; `beat_age()` on a subscriber says how old it
+  is, so a stuck publisher can be told from a quiet one
+  ([ADR 0027](../../docs/adr/0027-heartbeats-in-ring-headers.md)).
 - Segments are private to your user (`0600`). Segments that others own or can open are
   refused.
 - Endpoints cannot be copied and are not thread-safe; use one per thread.
 
 ## Limits
 
-- Only the size of `T` is checked, not its name or fields: both sides must be built with
-  the same struct.
+- The name, version and size of `T` are checked, not its fields: a changed layout needs a
+  new `kTypeVersion`.
 
 ## Tests
 

@@ -21,6 +21,8 @@ The only list of planned work. Decisions are in [`adr/`](adr/README.md).
 - [x] API cleanup: one typed API ([ADR 0014](adr/0014-typed-api-only.md)), one shared-memory
   transport ([ADR 0015](adr/0015-one-shared-memory-transport.md)), one naming style
 - [x] CI with AddressSanitizer, UBSan and ThreadSanitizer
+- [x] Type tags on rings and UDP packets ([ADR 0026](adr/0026-check-type-tags.md))
+- [x] Heartbeats: a stuck publisher shows as stalled ([ADR 0027](adr/0027-heartbeats-in-ring-headers.md))
 
 ## Next, in order
 
@@ -51,7 +53,8 @@ Most valuable first; ticked items are done:
    connects ([ADR 0026](adr/0026-check-type-tags.md)).
 2. [x] Fix the `mux` start-up race ("segment smaller than expected", seen once in the demo's
    CI): a reader attaching while its publisher sized the segment.
-   Heartbeats, so that a stopped node is noticed, are still to do.
+   Heartbeats: a stuck publisher shows as stalled
+   ([ADR 0027](adr/0027-heartbeats-in-ring-headers.md)).
 3. A sanitizer job in the demo's CI.
 4. A launch file or supervisor in place of the demos' shell scripts: restart rules, settings.
 5. Logging with levels, node names and timestamps instead of `printf`.
@@ -70,6 +73,8 @@ authentication on network transports, hardware drivers, and speed tracking in CI
 - Type tags check names and versions, not fields: a changed layout under the same name and
   version is not noticed. Rings written by tools are checked by size only.
 - `ihrs topic` sees shared-memory rings only, not topics that stay inside one process.
+- Heartbeats come from programs that publish through `ShmRingTopicSink` with an executor;
+  nothing acts on a stall yet.
 - `ihrs::algo` has tests for math, PID, the occupancy grid, the planners, the elevation map,
   traversability, bumps and the reaching arm only, and uses relaxed warnings. `Arm3D` and
   `SixLinkArm` have no tests.

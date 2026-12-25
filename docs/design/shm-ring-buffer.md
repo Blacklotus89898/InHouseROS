@@ -23,9 +23,11 @@ stable cross-compiler format, and platforms other than Linux.
 RingHeader
   atomic<uint64_t> magic                   written last: the ring is ready
   version, element_size, capacity          checked on attach; mismatch throws
-  atomic<uint64_t> published               samples published so far
+  uint32_t typed                           1: type is a tag readers check (ADR 0026)
+  atomic<uint64_t> beat                    publisher's last heartbeat, 0: none (ADR 0027)
+  atomic<uint64_t> published               samples published so far, from the 2nd cache line
   atomic<uint32_t> wake                    low 32 bits of published; futex word
-  char topic[128], type[128]               for people and tools, never compared
+  char topic[128], type[128]               topic for people; type checked if typed
 
 RingSlot[capacity], each aligned to a cache line
   atomic<uint64_t> seq
@@ -97,7 +99,8 @@ alive until the child exits or calls `exec()`.
   argument above does, and it relies only on the C++ memory model.
 - The subscriber copies each sample out. Large payloads would gain from reading in
   place, as iceoryx2 does.
-- The header checks the element size, not the type: two structs of the same size are
-  not told apart.
+- The header checks the element size and, for typed rings, the type's name and version
+  ([ADR 0026](../adr/0026-check-type-tags.md)), not its fields: a changed layout under the
+  same name and version is not noticed.
 - After `Disconnected`, a new subscriber is needed. `ShmRingTopicSource` does this
   by itself.

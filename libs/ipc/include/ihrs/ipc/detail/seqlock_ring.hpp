@@ -5,10 +5,12 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -47,6 +49,9 @@ struct alignas(kCacheLine) RingHeader {
     /// only (rings written by tools, or by builds before type tags), and readers check the size.
     /// In bytes the first cache line had spare, so older readers ignore it.
     std::uint32_t typed = 0;
+    /// steady_clock nanoseconds (CLOCK_MONOTONIC: the same in every process) of the publisher's
+    /// last heartbeat; 0 if it never beats. Also in spare bytes of the first cache line.
+    std::atomic<std::uint64_t> beat{0};
 
     /// Samples published so far; sample n lives in slot (n - 1) % capacity.
     alignas(kCacheLine) std::atomic<std::uint64_t> published{0};
@@ -57,8 +62,27 @@ struct alignas(kCacheLine) RingHeader {
     alignas(kCacheLine) std::array<char, kMaxTopicName + 1> topic{};
     std::array<char, kMaxTypeName + 1> type{};
 };
+// Fields added since version 2 (typed, beat) fit in the first line: older readers find the
+// rest where they expect it.
+static_assert(offsetof(RingHeader, published) == kCacheLine);
 
 using ipc::type_name;
+
+/// A beat time as stored in RingHeader::beat.
+[[nodiscard]] inline std::uint64_t beat_stamp(std::chrono::steady_clock::time_point at) noexcept {
+    const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(at.time_since_epoch());
+    return ns.count() > 0 ? static_cast<std::uint64_t>(ns.count()) : 1; // 0: never beat
+}
+
+/// How long ago `stamp` was; nothing if it is 0 (never beat).
+[[nodiscard]] inline std::optional<std::chrono::nanoseconds>
+beat_age(std::uint64_t stamp) noexcept {
+    if (stamp == 0) {
+        return std::nullopt;
+    }
+    const std::uint64_t now = beat_stamp(std::chrono::steady_clock::now());
+    return std::chrono::nanoseconds(now > stamp ? static_cast<std::int64_t>(now - stamp) : 0);
+}
 
 /// seq == 2n: holds sample n. Odd: the writer is inside the slot.
 template <typename T>

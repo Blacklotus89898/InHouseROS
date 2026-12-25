@@ -32,6 +32,7 @@ change a decision, write a new ADR and mark the old one superseded.
 | [0024](0024-solve-reaching-arm-ik-exactly.md) | Solve the reaching arm's IK exactly | Accepted |
 | [0025](0025-find-small-objects-as-bumps.md) | Find small objects as bumps in the height map | Accepted |
 | [0026](0026-check-type-tags.md) | Check a type tag when a reader connects | Accepted |
+| [0027](0027-heartbeats-in-ring-headers.md) | Put the publisher's heartbeat in its ring's header | Accepted |
 
 ADRs 0004–0009 record decisions made in September 2026 and were written down
 later, so their dates are older than 0001–0003.

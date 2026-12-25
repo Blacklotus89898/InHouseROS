@@ -320,6 +320,20 @@ TEST(ShmRingTest, AttachingWhilePublisherStartsIsNoPublisherYet) {
     EXPECT_EQ(other, 0) << first;
 }
 
+TEST(ShmRingTest, ReaderSeesHowOldThePublishersBeatIs) {
+    ShmRingPublisher<Meters> pub(unique_name("beat"), 4);
+    ShmRingSubscriber<Meters> sub(pub.name(), 50ms);
+    EXPECT_FALSE(sub.beat_age().has_value()); // it has never beaten: not stalled
+    pub.beat();
+    ASSERT_TRUE(sub.beat_age().has_value());
+    EXPECT_LT(*sub.beat_age(), 1s);
+    pub.beat(std::chrono::steady_clock::now() - 5s);
+    EXPECT_GE(*sub.beat_age(), 5s);
+    const auto info = inspect_ring(pub.name());
+    ASSERT_TRUE(info && info->beat_age);
+    EXPECT_GE(*info->beat_age, 5s);
+}
+
 TEST(ShmRingTest, RejectsSegmentThatIsNotARing) {
     const auto name = unique_name("foreign");
     detail::ShmSegment other(name, 4096, detail::ShmSegment::Mode::CreateExclusive);
