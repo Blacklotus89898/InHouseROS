@@ -7,12 +7,14 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <iterator>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <sys/wait.h>
@@ -79,6 +81,40 @@ TEST(UdpBridgeTest, TopicThroughUdpLoopback) {
 
     EXPECT_GE(received.load(), 3);
     EXPECT_EQ(max_seq.load(), 5); // all samples, in order, through framing
+}
+
+namespace {
+/// The size of Sample, but not a Sample.
+struct NotSample {
+    double other{0.0};
+    int count{0};
+};
+} // namespace
+
+// Each datagram carries the type's tag: one of another type, of the old bare format, or too
+// short to hold the header is dropped and counted.
+TEST(UdpBridgeTest, SourceDropsDatagramsOfAnotherType) {
+    core::Context ctx;
+    auto node = ctx.create_node("tags");
+    bridge::UdpTopicSource<Sample> source(node, "/in", 0);
+    bridge::UdpTopicSink<NotSample> sink(node, "/out", "127.0.0.1", source.port());
+    std::atomic<int> received{0};
+    const auto sub = node.create_subscriber<Sample>("/in", [&](const Sample&) { ++received; });
+
+    Spinner spinner(ctx);
+    node.create_publisher<NotSample>("/out")->publish(NotSample{1.0, 2});
+    transport::UDPSender raw;
+    ASSERT_TRUE(raw.connect("127.0.0.1", source.port()));
+    const Sample bare{2.5, 1};
+    (void)raw.send(std::as_bytes(std::span(&bare, 1)));
+    const std::array<std::byte, 3> tiny{};
+    (void)raw.send(std::span<const std::byte>(tiny));
+    for (int i = 0; i < 200 && source.rejected() < 3; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    EXPECT_EQ(source.rejected(), 3U);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    EXPECT_EQ(received.load(), 0);
 }
 
 namespace {

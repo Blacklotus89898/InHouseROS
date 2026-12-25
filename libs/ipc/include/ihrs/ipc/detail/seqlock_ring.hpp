@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ihrs/ipc/type_tag.hpp"
+
 #include <array>
 #include <atomic>
 #include <bit>
@@ -41,6 +43,10 @@ struct alignas(kCacheLine) RingHeader {
     std::uint32_t version = kRingVersion;
     std::uint32_t element_size = 0;
     std::uint64_t capacity = 0; // power of two, >= 2
+    /// 1: `type` is the writer's type_tag(), which typed readers check. 0: it is for people
+    /// only (rings written by tools, or by builds before type tags), and readers check the size.
+    /// In bytes the first cache line had spare, so older readers ignore it.
+    std::uint32_t typed = 0;
 
     /// Samples published so far; sample n lives in slot (n - 1) % capacity.
     alignas(kCacheLine) std::atomic<std::uint64_t> published{0};
@@ -52,29 +58,7 @@ struct alignas(kCacheLine) RingHeader {
     std::array<char, kMaxTypeName + 1> type{};
 };
 
-/// The compiler's spelling of T, for example "robot::Wheel".
-template <typename T>
-[[nodiscard]] constexpr std::string_view type_signature() noexcept {
-    return __PRETTY_FUNCTION__;
-}
-
-/// T's name as written in the source, without anonymous namespaces.
-template <typename T>
-[[nodiscard]] std::string type_name() {
-    // The text around the type is the same for every T, so measure it once.
-    constexpr std::string_view kKnown = type_signature<double>();
-    constexpr std::size_t kBefore = kKnown.find("double");
-    constexpr std::size_t kAfter = kKnown.size() - kBefore - std::string_view("double").size();
-    constexpr std::string_view kSignature = type_signature<T>();
-
-    std::string name(kSignature.substr(kBefore, kSignature.size() - kBefore - kAfter));
-    for (const std::string_view hidden : {"{anonymous}::", "(anonymous namespace)::"}) {
-        for (auto at = name.find(hidden); at != std::string::npos; at = name.find(hidden)) {
-            name.erase(at, hidden.size());
-        }
-    }
-    return name;
-}
+using ipc::type_name;
 
 /// seq == 2n: holds sample n. Odd: the writer is inside the slot.
 template <typename T>
@@ -108,10 +92,12 @@ template <typename T>
 
 /// Builds an empty ring of `element_size`-byte samples in `mem`
 /// (sizeof(RingHeader) + capacity * slot_stride(element_size) bytes, cache-line
-/// aligned) and then sets `magic`. `type` is shown by tools only.
+/// aligned) and then sets `magic`. `type` is checked by typed readers if `typed`, otherwise it
+/// is shown by tools only.
 inline void init_byte_ring(void* mem, std::size_t capacity, std::size_t element_size,
-                           std::string_view topic, std::string_view type) {
+                           std::string_view topic, std::string_view type, bool typed = false) {
     auto* header = std::construct_at(static_cast<RingHeader*>(mem));
+    header->typed = typed ? 1 : 0;
     header->element_size = static_cast<std::uint32_t>(element_size);
     header->capacity = capacity;
     topic.copy(header->topic.data(), kMaxTopicName);
@@ -128,7 +114,7 @@ inline void init_byte_ring(void* mem, std::size_t capacity, std::size_t element_
 template <typename T>
 void init_ring(void* mem, std::size_t capacity, std::string_view topic = {}) {
     static_assert(sizeof(RingSlot<T>) == slot_stride(sizeof(T)));
-    init_byte_ring(mem, capacity, sizeof(T), topic, type_name<T>());
+    init_byte_ring(mem, capacity, sizeof(T), topic, type_tag<T>(), true);
 }
 
 /// Bytes of the element that word `i` of its slot holds.

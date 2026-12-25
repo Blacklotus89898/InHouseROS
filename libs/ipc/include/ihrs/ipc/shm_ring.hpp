@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -93,12 +94,13 @@ public:
     [[nodiscard]] const std::string& name() const noexcept { return segment_.name(); }
 
 protected:
-    /// `size_of(n)` returns the Size to use for a ring with elements of n bytes.
+    /// `size_of(n)` returns the Size to use for a ring with elements of n bytes. `type` is the
+    /// type_tag() a typed ring must carry; empty reads any ring.
     template <typename SizeOf>
     RingSubscriberBase(std::string name, std::chrono::milliseconds timeout, SizeOf size_of,
-                       Start start = Start::Next)
+                       Start start = Start::Next, std::string_view type = {})
         : segment_(std::move(name), sizeof(RingHeader), ShmSegment::Mode::AttachReadOnly, timeout),
-          reader_(checked_reader(timeout, size_of, start)) {}
+          reader_(checked_reader(timeout, size_of, start, type)) {}
     ~RingSubscriberBase() = default;
 
     [[nodiscard]] const RingHeader& header() const noexcept {
@@ -158,7 +160,7 @@ private:
 
     template <typename SizeOf>
     ByteRingReader<Size> checked_reader(std::chrono::milliseconds timeout, SizeOf size_of,
-                                        Start start) const {
+                                        Start start, std::string_view type) const {
         const RingHeader& h = header();
         if (!wait_until([&h] { return h.magic.load(std::memory_order_acquire) != 0; }, timeout)) {
             throw NoPublisherError("shared memory segment '" + name() + "' is not ready");
@@ -177,6 +179,12 @@ private:
         if (element_size == 0 || element_size != size.bytes() || !valid_ring_capacity(capacity) ||
             (segment_.size() - sizeof(RingHeader)) / slot_stride(element_size) < capacity) {
             refuse("is not a ring of this element type");
+        }
+        if (!type.empty() && h.typed != 0) {
+            const std::string found(h.type.data(), std::find(h.type.begin(), h.type.end(), '\0'));
+            if (found != type) {
+                refuse("carries " + found + "; this program reads " + std::string(type));
+            }
         }
         return ByteRingReader<Size>(segment_.data(), capacity, size, start);
     }
@@ -201,13 +209,15 @@ class ShmRingSubscriber : public detail::RingSubscriberBase<detail::FixedSize<si
 public:
     /// Throws NoPublisherError if the segment does not exist or is not ready
     /// within `attach_timeout`, and std::runtime_error if it is not a ring of
-    /// elements of sizeof(T).
+    /// elements of sizeof(T), or a ring of another type_tag<T>() (rings written by tools
+    /// carry no tag and are checked by size only).
     explicit ShmRingSubscriber(
         std::string name,
         std::chrono::milliseconds attach_timeout = detail::kDefaultAttachTimeout,
         Start start = Start::Next)
         : detail::RingSubscriberBase<Size>(
-              std::move(name), attach_timeout, [](std::size_t) { return Size{}; }, start) {}
+              std::move(name), attach_timeout, [](std::size_t) { return Size{}; }, start,
+              type_tag<T>()) {}
 
     /// Waits up to `timeout` for a sample; zero polls without sleeping.
     /// `out` holds a sample only after Got or Overwritten.

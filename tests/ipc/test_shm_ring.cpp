@@ -1,4 +1,5 @@
 #include <ihrs/ipc/detail/seqlock_ring.hpp>
+#include <ihrs/ipc/ring_info.hpp>
 #include <ihrs/ipc/shm_ring.hpp>
 
 #include <gtest/gtest.h>
@@ -11,6 +12,7 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <span>
 #include <string>
 #include <sys/wait.h>
 #include <thread>
@@ -62,6 +64,20 @@ public:
 private:
     std::size_t size_;
     void* mem_;
+};
+
+/// Same size, different types.
+struct Meters {
+    double value = 0;
+};
+struct Seconds {
+    double value = 0;
+};
+
+/// Version 2 of its layout.
+struct Versioned {
+    static constexpr std::uint32_t kTypeVersion = 2;
+    double value = 0;
 };
 
 std::string unique_name(const std::string& tag) {
@@ -231,6 +247,45 @@ TEST(ShmRingTest, SubscriberWithoutPublisherThrows) {
 TEST(ShmRingTest, RejectsDifferentElementSize) {
     ShmRingPublisher<int> pub(unique_name("elem"), 4);
     EXPECT_THROW(ShmRingSubscriber<Block>(pub.name(), 50ms), std::runtime_error);
+}
+
+TEST(ShmRingTest, TypeTagsAddTheVersion) {
+    EXPECT_EQ(type_tag<Meters>(), "Meters");
+    EXPECT_EQ(type_version<Meters>(), 0U);
+    EXPECT_EQ(type_tag<Versioned>(), "Versioned@2");
+    EXPECT_EQ((type_tag<std::array<Meters, 2>>()), "std::array<Meters, 2>");
+}
+
+TEST(ShmRingTest, RejectsAnotherTypeOfTheSameSize) {
+    ShmRingPublisher<Meters> pub(unique_name("meters"), 4);
+    try {
+        ShmRingSubscriber<Seconds> sub(pub.name(), 50ms);
+        FAIL() << "a Seconds reader accepted a Meters ring";
+    } catch (const std::runtime_error& e) {
+        const std::string what = e.what();
+        EXPECT_NE(what.find("carries Meters"), std::string::npos) << what;
+        EXPECT_NE(what.find("reads Seconds"), std::string::npos) << what;
+    }
+    EXPECT_NO_THROW(ShmRingSubscriber<Meters>(pub.name(), 50ms));
+}
+
+TEST(ShmRingTest, RejectsAnotherVersionOfTheType) {
+    const auto name = unique_name("version");
+    detail::ShmSegment ring(name, detail::ring_size<Versioned>(4),
+                            detail::ShmSegment::Mode::CreateExclusive);
+    detail::init_byte_ring(ring.data(), 4, sizeof(Versioned), "", "Versioned@3", true);
+    EXPECT_THROW(ShmRingSubscriber<Versioned>(name, 50ms), std::runtime_error);
+}
+
+TEST(ShmRingTest, ReadsAnUntypedRingOfTheSameSize) {
+    // As `ihrs topic pub` and bag replay write them: the type is for people.
+    RawRingPublisher pub(unique_name("untyped"), 4, sizeof(Meters), "/m", "f64");
+    ShmRingSubscriber<Seconds> sub(pub.name(), 50ms);
+    const Meters m{2.5};
+    pub.publish(std::as_bytes(std::span(&m, 1)));
+    Seconds got;
+    ASSERT_EQ(sub.receive(got, 100ms), Recv::Got);
+    EXPECT_EQ(got.value, 2.5);
 }
 
 TEST(ShmRingTest, RejectsSegmentThatIsNotARing) {
