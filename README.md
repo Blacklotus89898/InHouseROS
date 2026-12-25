@@ -17,9 +17,11 @@ systems like ROS work by building one, so the code favours clarity.
 ## Highlights
 
 - **Typed topics.** Publishing an unsafe type does not compile, and connecting two
-  different types to one topic fails at start-up.
+  different types to one topic fails at start-up, also between processes and over UDP,
+  where each message type carries a name and version.
 - **Crash-safe shared memory.** If a publisher dies while writing, subscribers never see
-  the half-written sample, and they are told that it is gone.
+  the half-written sample, and they are told that it is gone. A publisher that is alive but
+  stuck shows as stalled.
 - **Clean shutdown.** Executors and socket receivers can be stopped from another
   thread, even while waiting.
 - **Checked in CI** with AddressSanitizer, UBSan and ThreadSanitizer.
