@@ -54,20 +54,22 @@ ShmSegment::ShmSegment(std::string name, std::size_t size, Mode mode,
         // The creator may not have called ftruncate() yet: wait for it,
         // then map whatever size it chose.
         const std::size_t needed = size_;
+        std::size_t seen = 0; // the size the last check saw
         const bool sized = wait_until(
-            [this, needed] {
+            [this, needed, &seen] {
                 struct stat st {};
-                if (::fstat(fd_, &st) != 0 || static_cast<std::size_t>(st.st_size) < needed) {
+                seen = ::fstat(fd_, &st) == 0 ? static_cast<std::size_t>(st.st_size) : 0;
+                if (seen < needed) {
                     return false;
                 }
-                size_ = static_cast<std::size_t>(st.st_size);
+                size_ = seen;
                 return true;
             },
             timeout);
         if (!sized) {
-            struct stat st {};
-            const bool unsized = ::fstat(fd_, &st) == 0 && st.st_size == 0;
-            const bool no_publisher = unsized || !creator_alive();
+            // Judge by what the check saw, not by a second look: the creator may size the
+            // segment in between, and a creator that has not sized it yet is not there yet.
+            const bool no_publisher = seen == 0 || !creator_alive();
             release();
             const std::string what = "shared memory segment '" + name_ +
                                      "' is smaller than expected (size mismatch, or its "

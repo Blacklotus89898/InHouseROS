@@ -288,6 +288,38 @@ TEST(ShmRingTest, ReadsAnUntypedRingOfTheSameSize) {
     EXPECT_EQ(got.value, 2.5);
 }
 
+// Regression: a reader attaching without waiting, while the publisher sized the segment,
+// was told "smaller than expected" (a runtime_error, which ring sources do not retry) instead
+// of NoPublisherError. Seen in the demo's CI as a mux that would not start.
+TEST(ShmRingTest, AttachingWhilePublisherStartsIsNoPublisherYet) {
+    const auto name = unique_name("starting");
+    int other = 0;
+    std::string first;
+    for (int i = 0; i < 1000 && other == 0; ++i) {
+        std::atomic<bool> go{false};
+        std::thread publisher([&] {
+            while (!go.load()) {
+            }
+            ShmRingPublisher<double> pub(name, 4);
+        });
+        go.store(true);
+        for (int k = 0; k < 50; ++k) {
+            try {
+                ShmRingSubscriber<double> sub(name, 0ms);
+                break;
+            } catch (const NoPublisherError&) {
+                // not there yet, or already gone: a caller retries
+            } catch (const std::runtime_error& e) {
+                ++other;
+                first = e.what();
+                break;
+            }
+        }
+        publisher.join();
+    }
+    EXPECT_EQ(other, 0) << first;
+}
+
 TEST(ShmRingTest, RejectsSegmentThatIsNotARing) {
     const auto name = unique_name("foreign");
     detail::ShmSegment other(name, 4096, detail::ShmSegment::Mode::CreateExclusive);
