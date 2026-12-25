@@ -22,6 +22,7 @@ struct RingInfo {
     std::size_t capacity = 0;
     std::uint64_t published = 0; // samples so far
     bool publisher_alive = false;
+    std::optional<std::chrono::nanoseconds> beat_age; // since its last beat; none: never beats
 };
 
 /// Reads samples of any type as bytes. Otherwise like ShmRingSubscriber<T>.

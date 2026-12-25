@@ -41,7 +41,8 @@ RingInfo RawRingSubscriber::info() const {
             .element_size = reader().element_size(),
             .capacity = reader().capacity(),
             .published = h.published.load(std::memory_order_acquire),
-            .publisher_alive = publisher_alive()};
+            .publisher_alive = publisher_alive(),
+            .beat_age = beat_age()};
 }
 
 namespace {

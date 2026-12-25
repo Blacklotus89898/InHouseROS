@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <optional>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -44,6 +45,14 @@ public:
     }
 
     [[nodiscard]] const std::string& name() const noexcept { return segment_.name(); }
+
+    /// Says the publisher is still working; readers see how long ago (beat_age()). Publishing
+    /// does not beat. Thread-safe, also alongside publish().
+    void beat(std::chrono::steady_clock::time_point at =
+                  std::chrono::steady_clock::now()) noexcept {
+        static_cast<detail::RingHeader*>(segment_.data())
+            ->beat.store(detail::beat_stamp(at), std::memory_order_relaxed);
+    }
 
 private:
     static std::size_t checked_size(std::size_t capacity) {
@@ -87,6 +96,12 @@ public:
     /// things at once. Read it before has_new(). Valid as long as *this.
     [[nodiscard]] const std::atomic<std::uint32_t>& wake_word() const noexcept {
         return header().wake;
+    }
+
+    /// How long ago the publisher last beat (ShmRingPublisher::beat()); nothing if it never
+    /// does, as tools and programs without an executor.
+    [[nodiscard]] std::optional<std::chrono::nanoseconds> beat_age() const noexcept {
+        return detail::beat_age(header().beat.load(std::memory_order_relaxed));
     }
 
     /// Samples lost because this subscriber was too slow.
