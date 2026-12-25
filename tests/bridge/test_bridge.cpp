@@ -427,3 +427,43 @@ TEST(ShmRingBridgeTest, SourceMayStartWithTheLatestSample) {
     writer->publish(Sample{0.0, 3});
     EXPECT_TRUE(received({2, 3}));
 }
+
+// A sink beats while its node's executor runs. When that executor stops (a stuck program),
+// the publisher is still alive, but a source reading it sees it stall.
+TEST(ShmRingBridgeTest, SourceSeesASinkStallWhenItsExecutorStops) {
+    const std::string segment = "/ihrs_test_ring_beat";
+    core::Context writer_ctx;
+    auto writer = writer_ctx.create_node("writer");
+    bridge::ShmRingTopicSink<Sample> sink(writer, "/out", segment);
+    auto writer_spin = std::make_unique<Spinner>(writer_ctx);
+
+    core::Context reader_ctx;
+    auto reader = reader_ctx.create_node("reader");
+    bridge::ShmRingTopicSource<Sample> source(reader, "/in", segment);
+    Spinner reader_spin(reader_ctx);
+    for (int i = 0; i < 200 && !source.connected(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    ASSERT_TRUE(source.connected());
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    ASSERT_TRUE(source.beat_age().has_value());
+    EXPECT_LT(*source.beat_age(), std::chrono::milliseconds(300));
+    EXPECT_FALSE(source.stalled(std::chrono::milliseconds(300)));
+
+    writer_spin.reset(); // the program is alive, its executor is not
+    for (int i = 0; i < 300 && !source.stalled(std::chrono::milliseconds(300)); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    EXPECT_TRUE(source.stalled(std::chrono::milliseconds(300)));
+    EXPECT_TRUE(source.connected());
+}
+
+TEST(ShmRingBridgeTest, SinkWithoutAnExecutorDoesNotBeat) {
+    core::Context ctx;
+    auto node = ctx.create_node("n");
+    bridge::ShmRingTopicSink<Sample> sink(node, "/quiet", "/ihrs_test_ring_quiet");
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    const auto info = ipc::inspect_ring("/ihrs_test_ring_quiet");
+    ASSERT_TRUE(info.has_value());
+    EXPECT_FALSE(info->beat_age.has_value()); // never beats: not stalled either
+}

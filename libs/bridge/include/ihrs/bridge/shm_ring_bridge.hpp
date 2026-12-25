@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -23,20 +24,32 @@ namespace ihrs::bridge {
 /// The write happens inside Pub<T>::publish(), so it needs no executor and
 /// never waits for readers. `qos.depth` sets how many samples the ring keeps,
 /// rounded up to a power of two (at least 2).
+///
+/// While an executor runs the node, the sink beats every kBeatPeriod, so readers can tell a
+/// stuck program from a quiet one (ShmRingTopicSource::stalled()). Without one it never beats.
 template <typename T>
 class ShmRingTopicSink final {
 public:
+    static constexpr std::chrono::milliseconds kBeatPeriod{100};
+
     ShmRingTopicSink(core::NodeHandle node, const std::string& topic, const std::string& segment,
                      const core::QoS& qos = {})
-        : sub_(node.create_direct_subscriber<T>(
+        : node_(std::move(node)),
+          out_(std::make_shared<Output>(segment,
+                                        std::bit_ceil(std::max<std::size_t>(qos.depth, 2)),
+                                        topic)),
+          sub_(node_.create_direct_subscriber<T>(
               topic,
-              [out = std::make_shared<Output>(segment,
-                                              std::bit_ceil(std::max<std::size_t>(qos.depth, 2)),
-                                              topic)](const T& v) {
+              [out = out_](const T& v) {
                   std::lock_guard<std::mutex> lock(out->mutex);
                   out->ring.publish(v);
               },
-              qos)) {}
+              qos)),
+          beat_(std::make_shared<Beat>(out_)) {
+        node_.add_source(beat_);
+    }
+
+    ~ShmRingTopicSink() { node_.remove_source(beat_); }
 
     ShmRingTopicSink(const ShmRingTopicSink&) = delete;
     ShmRingTopicSink& operator=(const ShmRingTopicSink&) = delete;
@@ -51,7 +64,37 @@ private:
         ipc::ShmRingPublisher<T> ring;
     };
 
+    /// Beats on the executor's thread: it is due every kBeatPeriod, with nothing to wait on.
+    class Beat final : public core::EventSource {
+    public:
+        explicit Beat(std::shared_ptr<Output> out) : out_(std::move(out)) {}
+
+        Watch watch() override {
+            std::lock_guard<std::mutex> lock(mutex_);
+            Watch w;
+            w.check_at = next_;
+            return w;
+        }
+
+        void dispatch() override {
+            const auto now = std::chrono::steady_clock::now();
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (now >= next_) {
+                out_->ring.beat(now); // thread-safe alongside publish()
+                next_ = now + kBeatPeriod;
+            }
+        }
+
+    private:
+        const std::shared_ptr<Output> out_;
+        std::mutex mutex_; // watch() and dispatch() may run on different threads
+        std::chrono::steady_clock::time_point next_{}; // at once: the first beat
+    };
+
+    core::NodeHandle node_;
+    std::shared_ptr<Output> out_;
     std::shared_ptr<core::Sub<T>> sub_;
+    std::shared_ptr<Beat> beat_;
 };
 
 /// Publishes every sample of a shared-memory ring on a typed topic.
@@ -86,6 +129,18 @@ public:
 
     /// Samples lost because the executor was too slow.
     [[nodiscard]] std::uint64_t dropped() const noexcept { return input_->dropped(); }
+
+    /// How long ago the publisher last beat; nothing if none is there or it never beats (tools,
+    /// programs without an executor, builds before heartbeats).
+    [[nodiscard]] std::optional<std::chrono::nanoseconds> beat_age() const {
+        return input_->beat_age();
+    }
+
+    /// Connected, but the publisher has not beaten for longer than `limit`: alive yet stuck.
+    [[nodiscard]] bool stalled(std::chrono::nanoseconds limit) const {
+        const auto age = beat_age();
+        return age && *age > limit;
+    }
 
 private:
     class Input final : public core::EventSource {
@@ -128,6 +183,11 @@ private:
 
         [[nodiscard]] std::uint64_t dropped() const noexcept {
             return dropped_.load(std::memory_order_relaxed);
+        }
+
+        [[nodiscard]] std::optional<std::chrono::nanoseconds> beat_age() {
+            std::lock_guard<std::mutex> lock(mutex_);
+            return ring_ != nullptr ? ring_->beat_age() : std::nullopt;
         }
 
     private:
