@@ -49,8 +49,9 @@ Most valuable first; ticked items are done:
 
 1. [x] A type name and version in every ring header and UDP packet, checked when a reader
    connects ([ADR 0026](adr/0026-check-type-tags.md)).
-2. Fix the `mux` start-up race ("segment smaller than expected", seen once in the demo's CI),
-   and heartbeats so a stopped node is noticed.
+2. [x] Fix the `mux` start-up race ("segment smaller than expected", seen once in the demo's
+   CI): a reader attaching while its publisher sized the segment.
+   Heartbeats, so that a stopped node is noticed, are still to do.
 3. A sanitizer job in the demo's CI.
 4. A launch file or supervisor in place of the demos' shell scripts: restart rules, settings.
 5. Logging with levels, node names and timestamps instead of `printf`.
