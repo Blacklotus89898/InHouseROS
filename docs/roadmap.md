@@ -55,7 +55,8 @@ Most valuable first; ticked items are done:
    CI): a reader attaching while its publisher sized the segment.
    Heartbeats: a stuck publisher shows as stalled
    ([ADR 0027](adr/0027-heartbeats-in-ring-headers.md)).
-3. A sanitizer job in the demo's CI.
+3. [x] A sanitizer job in the demo's CI: every test under ASan and UBSan, failing on any
+   report ([demo #17](https://github.com/Blacklotus89898/ihrs-demo-robot/pull/17)).
 4. A launch file or supervisor in place of the demos' shell scripts: restart rules, settings.
 5. Logging with levels, node names and timestamps instead of `printf`.
 
