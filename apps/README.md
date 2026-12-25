@@ -27,6 +27,9 @@ $ ihrs topic echo /imu --count 2 --as f64x3,i32
 0.1 0 9.81 389
 ```
 
+PUBLISHER is `alive`, `dead`, or `stalled 3.2s`: alive, but its executor has not run for over
+a second (programs that publish through `ShmRingTopicSink` beat every 100 ms).
+
 `top` shows every topic at once and updates in place until Ctrl+C. Here with the
 [demo robot](https://github.com/Blacklotus89898/ihrs-demo-robot):
 

@@ -70,6 +70,14 @@ private:
 
 } // namespace
 
+TEST(IhrsToolTest, ListShowsAStalledPublisher) {
+    ihrs::ipc::ShmRingPublisher<Pose> pub("/ihrs_test_tool_stalled", 4, "/tool/stuck");
+    pub.beat(std::chrono::steady_clock::now() - 5s); // alive, but its last beat was 5 s ago
+    const Output out = run("topic list");
+    EXPECT_EQ(out.status, 0);
+    EXPECT_HAS(out.text, "stalled 5.");
+}
+
 TEST(IhrsToolTest, ListShowsTopics) {
     Robot robot("/ihrs_test_tool_list", "/tool/pose");
     const Output out = run("topic list");

@@ -51,7 +51,8 @@ Most valuable first; ticked items are done:
    connects ([ADR 0026](adr/0026-check-type-tags.md)).
 2. [x] Fix the `mux` start-up race ("segment smaller than expected", seen once in the demo's
    CI): a reader attaching while its publisher sized the segment.
-   Heartbeats, so that a stopped node is noticed, are still to do.
+   Heartbeats: a stuck publisher shows as stalled
+   ([ADR 0027](adr/0027-heartbeats-in-ring-headers.md)).
 3. A sanitizer job in the demo's CI.
 4. A launch file or supervisor in place of the demos' shell scripts: restart rules, settings.
 5. Logging with levels, node names and timestamps instead of `printf`.

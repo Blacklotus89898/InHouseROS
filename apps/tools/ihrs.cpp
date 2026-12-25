@@ -144,12 +144,26 @@ std::vector<std::string> table(const std::vector<Row>& rows) {
     return lines;
 }
 
+/// "alive", "dead", or "stalled 3.2s": alive, but its last beat is over a second old.
+std::string publisher_state(const RingInfo& r) {
+    if (!r.publisher_alive) {
+        return "dead";
+    }
+    if (!r.beat_age || *r.beat_age <= 1s) {
+        return "alive";
+    }
+    std::ostringstream out;
+    out << "stalled " << std::fixed << std::setprecision(1)
+        << std::chrono::duration<double>(*r.beat_age).count() << "s";
+    return out.str();
+}
+
 void list() {
     std::vector<Row> rows{{"TOPIC", "TYPE", "BYTES", "DEPTH", "SENT", "PUBLISHER", "SEGMENT"}};
     for (const RingInfo& r : ihrs::ipc::list_rings()) {
         rows.push_back({r.topic.empty() ? "-" : printable(r.topic), printable(r.type),
                         std::to_string(r.element_size), std::to_string(r.capacity),
-                        std::to_string(r.published), r.publisher_alive ? "alive" : "dead",
+                        std::to_string(r.published), publisher_state(r),
                         printable(r.segment)});
     }
     if (rows.size() == 1) {
@@ -696,7 +710,7 @@ private:
             missing.erase(r.segment);
             out.push_back({printable(r.topic.empty() ? r.segment : r.topic), printable(r.type),
                            rate(r), std::to_string(r.published),
-                           r.publisher_alive ? "alive" : "dead", latest(r)});
+                           publisher_state(r), latest(r)});
         }
         for (const std::string& name : missing) {
             out.push_back({printable(name), "-", "-", "-", "missing", ""});
