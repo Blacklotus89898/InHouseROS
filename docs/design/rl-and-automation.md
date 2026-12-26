@@ -6,9 +6,10 @@ gets its own design and ADRs when it starts.
 
 ## Where this fits
 
-1. Rover on hills (in progress: PR 1 and 2 done, mapping and the viewer next).
-2. An arm on the rover, inverse kinematics and motion planning.
-3. Pick-and-place: find an object, drive to it, pick it up, put it down elsewhere.
+1. Rover on hills: done.
+2. An arm on the rover, inverse kinematics and motion planning: done.
+3. Pick-and-place: find an object, drive to it, pick it up, put it down elsewhere: done
+   (rocks into the bin; lidar pickups still miss sometimes).
 4. **Automation**: run experiments and missions without anyone at the keyboard (below).
 5. **RL** for one narrow job, trained outside InHouseROS (below).
 
