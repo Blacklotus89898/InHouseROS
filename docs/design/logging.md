@@ -1,6 +1,6 @@
 # Logging
 
-Status: proposed (2026-12-26). Roadmap: "Toward industry use", item 5.
+Status: accepted (2026-12-26, [ADR 0029](../adr/0029-logging.md)). Roadmap: "Toward industry use", item 5.
 
 ## Why
 

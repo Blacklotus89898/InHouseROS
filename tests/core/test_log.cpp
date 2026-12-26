@@ -83,8 +83,8 @@ TEST(Log, FormatsALine) {
     when.tm_min = 12;
     when.tm_sec = 3;
     when.tm_isdst = -1;
-    const auto time = std::chrono::system_clock::from_time_t(std::mktime(&when)) +
-                      std::chrono::milliseconds(120);
+    const auto time =
+        std::chrono::system_clock::from_time_t(std::mktime(&when)) + std::chrono::milliseconds(120);
     EXPECT_EQ(log::format_line({log::Level::info, "sim3d", time, "speed x8"}),
               "[sim3d] 04:12:03.120 info  speed x8\n");
     EXPECT_EQ(log::format_line({log::Level::error, "a", time, "b"}), "[a] 04:12:03.120 error b\n");
@@ -151,7 +151,8 @@ TEST(Log, WritesToStderrWithTheProgramName) {
     ASSERT_EQ(lines.size(), 3u) << run_writer("", "lines");
     EXPECT_TRUE(std::regex_match(lines[0], std::regex(R"(\[log_writer\] )" + kTime + " info  one")))
         << lines[0];
-    EXPECT_TRUE(std::regex_match(lines[1], std::regex(R"(\[log_writer\] )" + kTime + " warn  two")));
+    EXPECT_TRUE(
+        std::regex_match(lines[1], std::regex(R"(\[log_writer\] )" + kTime + " warn  two")));
     EXPECT_TRUE(std::regex_match(lines[2], std::regex(R"(\[log_writer\] )" + kTime + " error 3")));
 }
 

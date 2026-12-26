@@ -24,6 +24,7 @@ systems like ROS work by building one, so the code favours clarity.
   stuck shows as stalled.
 - **Launch files.** `ihrs launch` starts a robot's programs from one file, and restarts
   those that crash or stall.
+- **One log.** Levels, program names and timestamps on stderr, chosen with `IHRS_LOG`.
 - **Clean shutdown.** Executors and socket receivers can be stopped from another
   thread, even while waiting.
 - **Checked in CI** with AddressSanitizer, UBSan and ThreadSanitizer.

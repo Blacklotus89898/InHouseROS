@@ -78,7 +78,8 @@ State& state() {
     static const bool warned = [] {
         if (!s.bad_level.empty()) {
             emit(s, Level::warn,
-                 "IHRS_LOG='" + s.bad_level + "' is not debug, info, warn, error or off: using info");
+                 "IHRS_LOG='" + s.bad_level +
+                     "' is not debug, info, warn, error or off: using info");
         }
         return true;
     }();
@@ -154,9 +155,13 @@ bool enabled(Level level) {
     return level != Level::off && level >= state().level.load(std::memory_order_relaxed);
 }
 
-Level level() { return state().level.load(std::memory_order_relaxed); }
+Level level() {
+    return state().level.load(std::memory_order_relaxed);
+}
 
-void set_level(Level level) { state().level.store(level, std::memory_order_relaxed); }
+void set_level(Level level) {
+    state().level.store(level, std::memory_order_relaxed);
+}
 
 void set_name(std::string name) {
     State& s = state();
@@ -166,7 +171,8 @@ void set_name(std::string name) {
 
 void set_sink(std::function<void(const Record&)> sink) {
     State& s = state();
-    std::shared_ptr<const Sink> next = sink ? std::make_shared<const Sink>(std::move(sink)) : nullptr;
+    std::shared_ptr<const Sink> next =
+        sink ? std::make_shared<const Sink>(std::move(sink)) : nullptr;
     const std::lock_guard lock(s.mutex);
     s.sink = std::move(next);
 }
@@ -182,15 +188,14 @@ std::optional<Level> parse_level(std::string_view text) {
 
 std::string format_line(const Record& record) {
     const std::time_t seconds = std::chrono::system_clock::to_time_t(record.time);
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                        record.time.time_since_epoch()) %
-                    1000;
+    const auto ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(record.time.time_since_epoch()) %
+        1000;
     std::tm local{};
     ::localtime_r(&seconds, &local);
     char stamp[32];
-    std::snprintf(stamp, sizeof(stamp), " %02d:%02d:%02d.%03d %-5s ", local.tm_hour,
-                  local.tm_min, local.tm_sec, static_cast<int>(ms.count()),
-                  level_name(record.level));
+    std::snprintf(stamp, sizeof(stamp), " %02d:%02d:%02d.%03d %-5s ", local.tm_hour, local.tm_min,
+                  local.tm_sec, static_cast<int>(ms.count()), level_name(record.level));
     std::string line;
     line.reserve(record.name.size() + record.text.size() + 24);
     line += '[';

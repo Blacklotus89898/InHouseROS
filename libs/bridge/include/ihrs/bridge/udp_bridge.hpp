@@ -1,8 +1,8 @@
 #pragma once
 
 #include <ihrs/core/log.hpp>
-#include <ihrs/core/typed.hpp>
 #include <ihrs/core/type_support.hpp>
+#include <ihrs/core/typed.hpp>
 #include <ihrs/ipc/type_tag.hpp>
 #include <ihrs/transport/udp_receiver.hpp>
 #include <ihrs/transport/udp_sender.hpp>

@@ -7,22 +7,22 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
-#include <sstream>
-#include <regex>
-#include <string>
-#include <csignal>
-#include <sys/mman.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#include <vector>
-#include <thread>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
 #include <optional>
-#include <fcntl.h>
+#include <regex>
+#include <sstream>
+#include <string>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <thread>
+#include <unistd.h>
+#include <vector>
 
 #include "bag.hpp"
 
@@ -656,11 +656,12 @@ TEST(IhrsLaunch, OptionalMissingIsSkipped) {
 // A program that logs through ihrs::core::log is named after its section, prefixed once.
 TEST(IhrsLaunch, NamesProgramsForTheLog) {
     Folder dir;
-    const std::string file = dir.write(
-        "f.launch", std::string("[w]\nrun = ") + LOG_WRITER + " lines\nrestart = never\n");
+    const std::string file = dir.write("f.launch", std::string("[w]\nrun = ") + LOG_WRITER +
+                                                       " lines\nrestart = never\n");
     Launch launch({file});
     EXPECT_EQ(launch.wait_exit(5s), 0) << launch.text();
-    EXPECT_TRUE(std::regex_search(launch.text(), std::regex(R"((^|\n)\[w\] \d\d:\d\d:\d\d\.\d{3} info  one\n)")))
+    EXPECT_TRUE(std::regex_search(launch.text(),
+                                  std::regex(R"((^|\n)\[w\] \d\d:\d\d:\d\d\.\d{3} info  one\n)")))
         << launch.text();
     EXPECT_EQ(launch.text().find("[w] [w] "), std::string::npos) << launch.text();
     EXPECT_EQ(launch.text().find("[log_writer]"), std::string::npos) << launch.text();
@@ -668,7 +669,8 @@ TEST(IhrsLaunch, NamesProgramsForTheLog) {
 
 TEST(IhrsLaunch, PrefixesLinesThatNameAnotherProgram) {
     Folder dir;
-    const std::string file = dir.write("f.launch", "[w]\nrun = /bin/echo [x] hi\nrestart = never\n");
+    const std::string file =
+        dir.write("f.launch", "[w]\nrun = /bin/echo [x] hi\nrestart = never\n");
     Launch launch({file});
     EXPECT_EQ(launch.wait_exit(5s), 0) << launch.text();
     EXPECT_HAS(launch.text(), "[w] [x] hi");

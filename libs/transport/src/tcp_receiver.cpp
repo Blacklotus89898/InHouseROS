@@ -47,7 +47,8 @@ TCPReceiver::~TCPReceiver() {
 }
 
 void TCPReceiver::run() {
-    core::log::debug("tcp receiver: waiting for a connection on port %u", static_cast<unsigned>(port_));
+    core::log::debug("tcp receiver: waiting for a connection on port %u",
+                     static_cast<unsigned>(port_));
 
     sockaddr_in client_addr{};
     socklen_t client_len = sizeof(client_addr);
@@ -55,7 +56,8 @@ void TCPReceiver::run() {
     const int client = ::accept(listen_sock_.load(), reinterpret_cast<sockaddr*>(&client_addr), &client_len);
     if (client < 0) {
         if (running_.load(std::memory_order_relaxed)) {
-            core::log::error("tcp receiver: accept failed on port %u", static_cast<unsigned>(port_));
+            core::log::error("tcp receiver: accept failed on port %u",
+                             static_cast<unsigned>(port_));
         }
         return; // stop() closed the socket
     }
