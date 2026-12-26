@@ -50,7 +50,12 @@ The demo robot (separate repository) drives the next features; see
    `sweep.sh` runs many seeds. The first sweep's misses led to fixes (demo PR #23: waypoints
    inside a rock's margin, the ground check); seeds 1–50 now reach the end 50 of 50, and a
    nightly job sweeps 20 worlds (demo PR #24). Next: missions.
-4. [ ] RL for one narrow job (rough-ground driving first), trained outside InHouseROS.
+4. [x] RL for one narrow job (rough-ground driving first), trained outside InHouseROS. Done in
+   the demo (PRs #25–#28): a Gymnasium environment on the worlds `sim3d` exports, PPO for 15
+   minutes on a laptop, the network as plain numbers run in C++ by `rl_driver` (`driver=rl`).
+   Seeds 1–50, sensors: 50 of 50 reached like the controller, median 41.2 s against 49.0 s,
+   worst tilt 13.5° against 24.5°. Lesson: train on inputs shaped as the stack sends them
+   (the planners' sparse paths had to be resampled to the training's 0.1 m).
 
 ## Toward industry use
 
