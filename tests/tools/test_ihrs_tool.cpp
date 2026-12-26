@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <sstream>
+#include <regex>
 #include <string>
 #include <csignal>
 #include <sys/mman.h>
@@ -650,6 +651,27 @@ TEST(IhrsLaunch, OptionalMissingIsSkipped) {
     EXPECT_EQ(launch.wait_exit(5s), 0) << launch.text();
     EXPECT_HAS(launch.text(), "launch: v not found, skipped (optional)");
     EXPECT_HAS(launch.text(), "[e] ready");
+}
+
+// A program that logs through ihrs::core::log is named after its section, prefixed once.
+TEST(IhrsLaunch, NamesProgramsForTheLog) {
+    Folder dir;
+    const std::string file = dir.write(
+        "f.launch", std::string("[w]\nrun = ") + LOG_WRITER + " lines\nrestart = never\n");
+    Launch launch({file});
+    EXPECT_EQ(launch.wait_exit(5s), 0) << launch.text();
+    EXPECT_TRUE(std::regex_search(launch.text(), std::regex(R"((^|\n)\[w\] \d\d:\d\d:\d\d\.\d{3} info  one\n)")))
+        << launch.text();
+    EXPECT_EQ(launch.text().find("[w] [w] "), std::string::npos) << launch.text();
+    EXPECT_EQ(launch.text().find("[log_writer]"), std::string::npos) << launch.text();
+}
+
+TEST(IhrsLaunch, PrefixesLinesThatNameAnotherProgram) {
+    Folder dir;
+    const std::string file = dir.write("f.launch", "[w]\nrun = /bin/echo [x] hi\nrestart = never\n");
+    Launch launch({file});
+    EXPECT_EQ(launch.wait_exit(5s), 0) << launch.text();
+    EXPECT_HAS(launch.text(), "[w] [x] hi");
 }
 
 TEST(IhrsLaunch, BadFileIsAnError) {

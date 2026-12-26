@@ -70,8 +70,9 @@ if(TARGET ihrs)
   add_executable(launch_beater tools/launch_beater.cpp)
   target_link_libraries(launch_beater PRIVATE ihrs::ipc)
   target_compile_definitions(ihrs_tool_tests PRIVATE IHRS_TOOL="$<TARGET_FILE:ihrs>"
-                             LAUNCH_BEATER="$<TARGET_FILE:launch_beater>")
-  add_dependencies(ihrs_tool_tests ihrs launch_beater)
+                             LAUNCH_BEATER="$<TARGET_FILE:launch_beater>"
+                             LOG_WRITER="$<TARGET_FILE:log_writer>")
+  add_dependencies(ihrs_tool_tests ihrs launch_beater log_writer)
 endif()
 gtest_discover_tests(ihrs_tool_tests TIMEOUT 60)
 

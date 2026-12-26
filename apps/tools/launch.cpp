@@ -147,6 +147,13 @@ private:
         }
     }
 
+    /// A line of the program's with "[name] " in front, unless ihrs::core::log already put it
+    /// there (the program got IHRS_NODE=name).
+    static std::string prefixed(const Program& p, const std::string& line) {
+        const std::string prefix = "[" + p.spec.name + "] ";
+        return line.rfind(prefix, 0) == 0 ? line : prefix + line;
+    }
+
     /// Prints what the program wrote, whole lines only; closes its pipe at its end.
     void drain(Program& p) {
         char buffer[4096];
@@ -156,7 +163,7 @@ private:
                 p.partial.append(buffer, static_cast<std::size_t>(n));
                 std::size_t end;
                 while ((end = p.partial.find('\n')) != std::string::npos) {
-                    say("[" + p.spec.name + "] " + p.partial.substr(0, end));
+                    say(prefixed(p, p.partial.substr(0, end)));
                     p.partial.erase(0, end + 1);
                 }
                 continue;
@@ -165,7 +172,7 @@ private:
                 return;
             }
             if (!p.partial.empty()) { // the end, with a last line without '\n'
-                say("[" + p.spec.name + "] " + p.partial);
+                say(prefixed(p, p.partial));
                 p.partial.clear();
             }
             ::close(p.out);
@@ -323,6 +330,7 @@ private:
             std::signal(SIGTERM, SIG_DFL);
             std::signal(SIGHUP, SIG_DFL);
             std::signal(SIGPIPE, SIG_DFL); // ignored here, and exec keeps it ignored
+            ::setenv("IHRS_NODE", p.spec.name.c_str(), 1); // its name in ihrs::core::log lines
             ::execv(p.exe.c_str(), argv.data());
             std::fprintf(stderr, "cannot run %s\n", p.exe.c_str());
             ::_exit(127);
