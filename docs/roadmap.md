@@ -45,7 +45,10 @@ The demo robot (separate repository) drives the next features; see
    from the lidar (demo PR #14: 8 runs in 10 make both pickups). Open, before lidar pickups
    go into CI: grips that miss 3 times, a rock dropped beside the bin goes unnoticed, and the
    detector sometimes loses rocks it saw from afar.
-3. [ ] Automation: a scenario runner for unattended experiments, then missions.
+3. [ ] Automation: a scenario runner for unattended experiments, then missions. The runner is
+   done (demo PRs #21, #22): worlds drawn from a seed, `scenario` writes one CSV row a run,
+   `sweep.sh` runs many seeds. A first sweep reached the end on 6 of 8 seeds. Next: why seeds
+   3 and 8 time out, a nightly sweep in CI, then missions.
 4. [ ] RL for one narrow job (rough-ground driving first), trained outside InHouseROS.
 
 ## Toward industry use
