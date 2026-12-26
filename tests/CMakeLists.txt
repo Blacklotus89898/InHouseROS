@@ -7,8 +7,13 @@ add_executable(ihrs_core_tests
     core/test_event_source.cpp
     core/test_context_timers.cpp
     core/test_typed.cpp
+    core/test_log.cpp
 )
 target_link_libraries(ihrs_core_tests PRIVATE ihrs::core GTest::gtest_main)
+add_executable(log_writer core/log_writer.cpp)
+target_link_libraries(log_writer PRIVATE ihrs::core)
+target_compile_definitions(ihrs_core_tests PRIVATE LOG_WRITER="$<TARGET_FILE:log_writer>")
+add_dependencies(ihrs_core_tests log_writer)
 gtest_discover_tests(ihrs_core_tests TIMEOUT 60)
 # Again as on kernels before 5.16, which lack futex_waitv().
 add_test(NAME NoFutexWaitv.Core COMMAND ihrs_core_tests --gtest_filter=EventSource*:Executor*)

@@ -1,4 +1,4 @@
-add_library(ihrs_core src/broker.cpp src/executor.cpp src/context.cpp src/futex.cpp)
+add_library(ihrs_core src/broker.cpp src/executor.cpp src/context.cpp src/futex.cpp src/log.cpp)
 add_library(ihrs::core ALIAS ihrs_core)
 
 target_include_directories(ihrs_core PUBLIC
