@@ -17,6 +17,11 @@
 #include <unistd.h>
 #include <vector>
 #include <thread>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <optional>
+#include <fcntl.h>
 
 #include "bag.hpp"
 
@@ -420,4 +425,238 @@ TEST(IhrsToolTest, BagPlaySkipsSamplesOfASegmentWhoseSizeChanged) {
     EXPECT_EQ(out.status, 0) << out.text;
     EXPECT_HAS(out.text, "played 1 samples");
     std::remove(file.c_str());
+}
+
+// --- ihrs launch -------------------------------------------------------------------------
+
+namespace {
+
+/// A fresh folder for one test's launch file and scripts, removed afterwards.
+class Folder {
+public:
+    Folder() {
+        char name[] = "/tmp/ihrs_launch_XXXXXX";
+        path_ = ::mkdtemp(name);
+    }
+    ~Folder() { std::filesystem::remove_all(path_); }
+    /// Writes a file; `executable` makes it a script that can run.
+    std::string write(const std::string& name, const std::string& text, bool executable = false) {
+        const std::string file = path_ + "/" + name;
+        std::ofstream(file) << text;
+        if (executable) {
+            std::filesystem::permissions(file, std::filesystem::perms::owner_all);
+        }
+        return file;
+    }
+    [[nodiscard]] const std::string& path() const { return path_; }
+
+private:
+    std::string path_;
+};
+
+/// Runs `ihrs launch <args>` and collects its output as it comes.
+class Launch {
+public:
+    explicit Launch(const std::vector<std::string>& args) {
+        int fds[2];
+        if (::pipe(fds) != 0) {
+            throw std::runtime_error("pipe");
+        }
+        pid_ = ::fork();
+        if (pid_ == 0) {
+            ::dup2(fds[1], 1);
+            ::dup2(fds[1], 2);
+            ::close(fds[0]);
+            ::close(fds[1]);
+            std::vector<char*> argv{const_cast<char*>(IHRS_TOOL), const_cast<char*>("launch")};
+            for (const auto& a : args) {
+                argv.push_back(const_cast<char*>(a.c_str()));
+            }
+            argv.push_back(nullptr);
+            ::execv(IHRS_TOOL, argv.data());
+            ::_exit(127);
+        }
+        ::close(fds[1]);
+        reader_ = std::thread([this, fd = fds[0]] {
+            char buffer[512];
+            ssize_t n;
+            while ((n = ::read(fd, buffer, sizeof(buffer))) > 0) {
+                const std::lock_guard lock(mutex_);
+                text_.append(buffer, static_cast<std::size_t>(n));
+            }
+            ::close(fd);
+        });
+    }
+    ~Launch() {
+        if (!status_) {
+            ::kill(pid_, SIGKILL);
+            ::waitpid(pid_, nullptr, 0);
+        }
+        reader_.join();
+    }
+    [[nodiscard]] std::string text() const {
+        const std::lock_guard lock(mutex_);
+        return text_;
+    }
+    /// Waits until the output holds `part` at least `count` times.
+    bool wait_for(const std::string& part, std::chrono::milliseconds limit, int count = 1) {
+        const auto end = std::chrono::steady_clock::now() + limit;
+        while (std::chrono::steady_clock::now() < end) {
+            if (occurrences(part) >= count) {
+                return true;
+            }
+            std::this_thread::sleep_for(20ms);
+        }
+        return occurrences(part) >= count;
+    }
+    [[nodiscard]] int occurrences(const std::string& part) const {
+        const std::string all = text();
+        int n = 0;
+        for (auto at = all.find(part); at != std::string::npos; at = all.find(part, at + 1)) {
+            ++n;
+        }
+        return n;
+    }
+    void signal(int sig) const { ::kill(pid_, sig); }
+    /// Its exit status, if it exits within `limit`.
+    std::optional<int> wait_exit(std::chrono::milliseconds limit) {
+        const auto end = std::chrono::steady_clock::now() + limit;
+        while (!status_ && std::chrono::steady_clock::now() < end) {
+            int status = 0;
+            if (::waitpid(pid_, &status, WNOHANG) == pid_) {
+                status_ = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+            } else {
+                std::this_thread::sleep_for(20ms);
+            }
+        }
+        return status_;
+    }
+
+private:
+    pid_t pid_ = -1;
+    std::optional<int> status_;
+    std::thread reader_;
+    mutable std::mutex mutex_;
+    std::string text_;
+};
+
+/// The pid in "launch: <name> started (pid N)", or -1.
+pid_t started_pid(const std::string& text, const std::string& name) {
+    const std::string mark = "launch: " + name + " started (pid ";
+    const auto at = text.find(mark);
+    return at == std::string::npos ? -1 : std::stoi(text.substr(at + mark.size()));
+}
+
+const std::string kCrash = "#!/bin/sh\necho hi\nexit 3\n";
+const std::string kReady = "#!/bin/sh\necho ready\n";
+
+} // namespace
+
+TEST(IhrsLaunch, RestartsACrashingProgramThenGivesUp) {
+    Folder dir;
+    dir.write("crash.sh", kCrash, true);
+    const std::string file = dir.write("f.launch", "[c]\nrun = crash.sh\ntries = 2\n");
+    Launch launch({file});
+    EXPECT_EQ(launch.wait_exit(5s), 1) << launch.text();
+    EXPECT_EQ(launch.occurrences("[c] hi"), 3) << launch.text();
+    EXPECT_HAS(launch.text(), "launch: c gave up after 2 restarts in 60 s");
+}
+
+TEST(IhrsLaunch, RequiredGiveUpStopsEverything) {
+    Folder dir;
+    dir.write("crash.sh", kCrash, true);
+    const std::string file = dir.write(
+        "f.launch",
+        "[sleeper]\nrun = sleep 30\n[c]\nrun = crash.sh\ntries = 1\nrequired = true\n");
+    Launch launch({file});
+    EXPECT_EQ(launch.wait_exit(5s), 1) << launch.text();
+    const pid_t sleeper = started_pid(launch.text(), "sleeper");
+    ASSERT_GT(sleeper, 0) << launch.text();
+    EXPECT_NE(::kill(sleeper, 0), 0) << "sleep 30 still runs";
+}
+
+TEST(IhrsLaunch, CtrlCStopsAStubbornProgram) {
+    Folder dir;
+    const std::string file = dir.write("f.launch", "[b]\nrun = " LAUNCH_BEATER
+                                                   " /ihrs_test_launch_stubborn " +
+                                                       dir.path() + "/never stubborn\n");
+    Launch launch({file});
+    ASSERT_TRUE(launch.wait_for("[b] beating", 3s)) << launch.text();
+    const pid_t beater = started_pid(launch.text(), "b");
+    launch.signal(SIGINT);
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_EQ(launch.wait_exit(6s), 0) << launch.text();
+    const auto took = std::chrono::steady_clock::now() - start;
+    EXPECT_GE(took, 2900ms);
+    EXPECT_LE(took, 5s);
+    EXPECT_NE(::kill(beater, 0), 0) << "the beater still runs";
+    ::shm_unlink("/ihrs_test_launch_stubborn");
+}
+
+TEST(IhrsLaunch, RestartsAStalledProgram) {
+    Folder dir;
+    const std::string stop = dir.path() + "/stop";
+    const std::string file =
+        dir.write("f.launch", "[b]\nrun = " LAUNCH_BEATER " /ihrs_test_launch_stall " + stop +
+                                  "\nwatch = /ihrs_test_launch_stall 300ms\n");
+    Launch launch({file});
+    ASSERT_TRUE(launch.wait_for("[b] beating", 3s)) << launch.text();
+    std::ofstream{stop};
+    ASSERT_TRUE(launch.wait_for("launch: b stalled: /ihrs_test_launch_stall silent for", 3s))
+        << launch.text();
+    std::filesystem::remove(stop);
+    EXPECT_TRUE(launch.wait_for("launch: b started", 5s, 2)) << launch.text();
+    EXPECT_TRUE(launch.wait_for("[b] beating", 3s, 2)) << launch.text();
+    launch.signal(SIGINT);
+    EXPECT_EQ(launch.wait_exit(5s), 0) << launch.text();
+}
+
+TEST(IhrsLaunch, AfterWaitsForATopic) {
+    Folder dir;
+    dir.write("echo.sh", kReady, true);
+    const std::string file =
+        dir.write("f.launch", "[b]\nrun = " LAUNCH_BEATER " /ihrs_test_launch_after " +
+                                  dir.path() + "/never\n[e]\nrun = echo.sh\nrestart = never\n"
+                                               "after = /ihrs_test_launch_after\n");
+    Launch launch({file});
+    ASSERT_TRUE(launch.wait_for("[e] ready", 5s)) << launch.text();
+    const std::string text = launch.text();
+    EXPECT_LT(text.find("[b] beating"), text.find("launch: e started")) << text;
+    EXPECT_EQ(text.find("not ready"), std::string::npos) << text;
+    launch.signal(SIGINT);
+    EXPECT_EQ(launch.wait_exit(5s), 0) << launch.text();
+}
+
+TEST(IhrsLaunch, OptionalMissingIsSkipped) {
+    Folder dir;
+    dir.write("echo.sh", kReady, true);
+    const std::string file =
+        dir.write("f.launch", "[v]\nrun = no_such_program_here\noptional = true\n"
+                              "[e]\nrun = echo.sh\nrestart = never\n");
+    Launch launch({file});
+    EXPECT_EQ(launch.wait_exit(5s), 0) << launch.text();
+    EXPECT_HAS(launch.text(), "launch: v not found, skipped (optional)");
+    EXPECT_HAS(launch.text(), "[e] ready");
+}
+
+TEST(IhrsLaunch, BadFileIsAnError) {
+    Folder dir;
+    const std::string file = dir.write("f.launch", "[a]\nrnu = a\n");
+    Launch launch({file});
+    EXPECT_EQ(launch.wait_exit(5s), 1) << launch.text();
+    EXPECT_HAS(launch.text(), ":2: unknown key 'rnu'");
+}
+
+TEST(IhrsLaunch, CtrlCStopsAProgramsChildrenToo) {
+    Folder dir;
+    dir.write("parent.sh", "#!/bin/sh\nsleep 30 &\necho child $!\nwait\n", true);
+    const std::string file = dir.write("f.launch", "[p]\nrun = parent.sh\n");
+    Launch launch({file});
+    ASSERT_TRUE(launch.wait_for("[p] child ", 3s)) << launch.text();
+    const std::string text = launch.text();
+    const pid_t child = std::stoi(text.substr(text.find("[p] child ") + 10));
+    launch.signal(SIGINT);
+    EXPECT_EQ(launch.wait_exit(5s), 0) << launch.text();
+    std::this_thread::sleep_for(100ms); // init reaps the orphan
+    EXPECT_NE(::kill(child, 0), 0) << "the program's child still runs";
 }

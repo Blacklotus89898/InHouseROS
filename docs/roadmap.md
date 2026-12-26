@@ -23,6 +23,8 @@ The only list of planned work. Decisions are in [`adr/`](adr/README.md).
 - [x] CI with AddressSanitizer, UBSan and ThreadSanitizer
 - [x] Type tags on rings and UDP packets ([ADR 0026](adr/0026-check-type-tags.md))
 - [x] Heartbeats: a stuck publisher shows as stalled ([ADR 0027](adr/0027-heartbeats-in-ring-headers.md))
+- [x] `ihrs launch`: start a robot's programs from one file, restart those that crash or
+  stall ([ADR 0028](adr/0028-launch-files.md))
 
 ## Next, in order
 
@@ -57,7 +59,9 @@ Most valuable first; ticked items are done:
    ([ADR 0027](adr/0027-heartbeats-in-ring-headers.md)).
 3. [x] A sanitizer job in the demo's CI: every test under ASan and UBSan, failing on any
    report ([demo #17](https://github.com/Blacklotus89898/ihrs-demo-robot/pull/17)).
-4. A launch file or supervisor in place of the demos' shell scripts: restart rules, settings.
+4. [x] A launch file and supervisor in place of the demos' shell scripts: `ihrs launch`, with
+   restart rules and settings ([design](design/launch.md), [ADR 0028](adr/0028-launch-files.md)).
+   The demo moves to launch files in its own PR.
 5. Logging with levels, node names and timestamps instead of `printf`.
 
 Further off: message schemas with generated code (other languages, readable old
