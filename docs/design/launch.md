@@ -114,7 +114,7 @@ optional = true           # not built (no SDL2): skipped, with one line saying s
   last run's children still there.
 - **Every program ended, none due a restart:** the supervisor exits, 0 if none failed,
   else 1.
-- **Ctrl+C or SIGTERM:** SIGINT to every program, SIGKILL to any still running after 3 s.
+- **Ctrl+C, SIGTERM or SIGHUP** (its terminal closed): SIGINT to every program, SIGKILL to any still running after 3 s.
   The supervisor exits 0, or 1 if a required program was given up on.
 - **Output:** each line a program writes gets its name in front. Every start, exit, stall,
   restart and give-up is printed as one line, so the terminal shows what happened.

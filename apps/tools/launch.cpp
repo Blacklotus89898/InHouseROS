@@ -321,6 +321,7 @@ private:
             ::sigprocmask(SIG_SETMASK, &none, nullptr);
             std::signal(SIGINT, SIG_DFL);
             std::signal(SIGTERM, SIG_DFL);
+            std::signal(SIGHUP, SIG_DFL);
             std::signal(SIGPIPE, SIG_DFL); // ignored here, and exec keeps it ignored
             ::execv(p.exe.c_str(), argv.data());
             std::fprintf(stderr, "cannot run %s\n", p.exe.c_str());
@@ -432,6 +433,7 @@ int run_launch(const std::vector<std::string>& args) {
     sigemptyset(&action.sa_mask);
     ::sigaction(SIGINT, &action, nullptr);
     ::sigaction(SIGTERM, &action, nullptr);
+    ::sigaction(SIGHUP, &action, nullptr); // its terminal closed: its programs would live on
     std::signal(SIGPIPE, SIG_IGN);
     return supervisor.run();
 }

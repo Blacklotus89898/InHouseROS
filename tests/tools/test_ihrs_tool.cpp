@@ -660,3 +660,14 @@ TEST(IhrsLaunch, CtrlCStopsAProgramsChildrenToo) {
     std::this_thread::sleep_for(100ms); // init reaps the orphan
     EXPECT_NE(::kill(child, 0), 0) << "the program's child still runs";
 }
+
+TEST(IhrsLaunch, HangupStopsEverything) { // its terminal or tmux pane closed
+    Folder dir;
+    const std::string file = dir.write("f.launch", "[s]\nrun = sleep 30\n");
+    Launch launch({file});
+    ASSERT_TRUE(launch.wait_for("launch: s started", 3s)) << launch.text();
+    const pid_t sleeper = started_pid(launch.text(), "s");
+    launch.signal(SIGHUP);
+    EXPECT_EQ(launch.wait_exit(5s), 0) << launch.text();
+    EXPECT_NE(::kill(sleeper, 0), 0) << "sleep 30 still runs";
+}
