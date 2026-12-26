@@ -1,5 +1,5 @@
 #include "ihrs/algo/decision/fsm/state_machine.hpp"
-#include <iostream>
+#include <ihrs/core/log.hpp>
 
 namespace ihrs::algo::decision {
 
@@ -10,7 +10,7 @@ namespace ihrs::algo::decision {
 
     void StateMachine::changeState(const std::string& name) {
         if (states_.find(name) == states_.end()) {
-            std::cerr << "[FSM] Error: State " << name << " does not exist!" << std::endl;
+            core::log::error("state machine: no state '%s'", name.c_str());
             return;
         }
 
@@ -25,7 +25,7 @@ namespace ihrs::algo::decision {
 
         // 3. Enter new state
         if (current_state_) {
-            std::cout << "[FSM] Entering: " << name << std::endl;
+            core::log::debug("state machine: entering %s", name.c_str());
             current_state_->onEnter();
         }
     }

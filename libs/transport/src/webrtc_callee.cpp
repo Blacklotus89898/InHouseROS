@@ -1,5 +1,5 @@
 #include "ihrs/transport/webrtc_callee.hpp"
-#include <iostream>
+#include <ihrs/core/log.hpp>
 #include <chrono>
 #include <thread>
 #include <queue>
@@ -36,17 +36,17 @@ void WebRTCCallee::run() {
     {
         std::unique_lock<std::mutex> lock(mtx);
         if (!cv.wait_for(lock, std::chrono::seconds(30), [&]() { return connected.load(); })) {
-            std::cerr << "[Callee] Timeout waiting for connection." << std::endl;
+            core::log::error("webrtc callee: timeout waiting for connection");
             return;
         }
     }
 
     if (connected) {
-        std::cout << "[Callee] Connection established! Waiting for data channel..." << std::endl;
+        core::log::info("webrtc callee: connection established, waiting for the data channel");
         {
             std::unique_lock<std::mutex> lock(mtx);
             if (!cv.wait_for(lock, std::chrono::seconds(10), [&]() { return dataChannelReady.load(); })) {
-                std::cerr << "[Callee] Timeout waiting for data channel." << std::endl;
+                core::log::error("webrtc callee: timeout waiting for data channel");
             }
         }
 
@@ -56,49 +56,49 @@ void WebRTCCallee::run() {
         //     for (int i = 0; i < 5; ++i) {
         //         std::string msg = "Hello from callee #" + std::to_string(i);
         //         dc->send(msg);
-        //         std::cout << "[Callee] Sent: " << msg << std::endl;
+        //         core::log::debug("webrtc callee: sent: %s", msg.c_str());
         //         std::this_thread::sleep_for(std::chrono::seconds(1));
         //     }
         // }
     }
 
-    // std::cout << "[Callee] Shutdown complete." << std::endl;
+    // core::log::info("webrtc callee: shutdown complete");
 }
 
 void WebRTCCallee::send_data(const std::string& msg) {
     if (dc && dc->isOpen()) {
         dc->send(msg);
-        std::cout << "[Callee] Sent data: " << msg << std::endl;
+        core::log::debug("webrtc callee: sent data: %s", msg.c_str());
     } else {
-        std::cerr << "[Callee] Data channel not open yet!" << std::endl;
+        core::log::warn("webrtc callee: data channel not open yet");
     }
 }
 
 void WebRTCCallee::setup_peer_connection() {
     pc->onLocalCandidate([this](rtc::Candidate candidate) {
         send_message("candidate:" + std::string(candidate));
-        std::cout << "[Callee] Sent ICE candidate to caller." << std::endl;
+        core::log::debug("webrtc callee: sent ICE candidate to caller");
     });
 
     pc->onStateChange([this](rtc::PeerConnection::State state) {
-        std::cout << "[Callee] State changed: " << state_to_string(state) << std::endl;
+        core::log::debug("webrtc callee: state changed: %s", state_to_string(state));
         connected = (state == rtc::PeerConnection::State::Connected);
         cv.notify_all();
     });
 
     pc->onLocalDescription([this](rtc::Description description) {
         send_message("answer:" + std::string(description));
-        std::cout << "[Callee] Sent answer SDP to caller." << std::endl;
+        core::log::debug("webrtc callee: sent answer SDP to caller");
         answerReady = true;
         cv.notify_all();
     });
 
     pc->onDataChannel([this](std::shared_ptr<rtc::DataChannel> channel) {
-        std::cout << "[Callee] Data channel received." << std::endl;
+        core::log::info("webrtc callee: data channel received");
         dc = channel;
 
         dc->onOpen([this]() {
-            std::cout << "[Callee] Data channel open." << std::endl;
+            core::log::info("webrtc callee: data channel open");
             dataChannelReady = true;
             cv.notify_all();
         });
@@ -113,14 +113,14 @@ void WebRTCCallee::setup_peer_connection() {
                     }
                     cv.notify_all();
 
-                    std::cout << "[Callee] Received message: " << data << std::endl;
+                    core::log::debug("webrtc callee: received message: %s", data.c_str());
                     std::string response = "Callee echo: " + data;
                     if (dc && dc->isOpen()) {
                         dc->send(response);
-                        std::cout << "[Callee] Sent transformed message: " << response << std::endl;
+                        core::log::debug("webrtc callee: sent transformed message: %s", response.c_str());
                     }
                 } else if constexpr (std::is_same_v<T, rtc::binary>) {
-                    std::cout << "[Callee] Received binary message, size: " << data.size() << std::endl;
+                    core::log::debug("webrtc callee: received binary message, size: %zu", data.size());
                 }
             }, msg);
         });
@@ -139,10 +139,10 @@ void WebRTCCallee::setup_signaling_server() {
     if (bind(server_sock, (sockaddr*)&addr, sizeof(addr)) < 0) throw std::runtime_error("bind failed");
     if (listen(server_sock, 1) < 0) throw std::runtime_error("listen failed");
 
-    std::cout << "[Callee] Waiting for caller connection..." << std::endl;
+    core::log::debug("webrtc callee: waiting for caller connection");
     sock = accept(server_sock, nullptr, nullptr);
     if (sock < 0) throw std::runtime_error("accept failed");
-    std::cout << "[Callee] Caller connected." << std::endl;
+    core::log::info("webrtc callee: caller connected");
 }
 
 void WebRTCCallee::signaling_loop() {
@@ -151,12 +151,12 @@ void WebRTCCallee::signaling_loop() {
         if (msg.rfind("offer:", 0) == 0) {
             rtc::Description desc(msg.substr(6), rtc::Description::Type::Offer);
             pc->setRemoteDescription(desc);
-            std::cout << "[Callee] Received and set offer SDP." << std::endl;
+            core::log::debug("webrtc callee: received and set offer SDP");
             pc->setLocalDescription();
         } else if (msg.rfind("candidate:", 0) == 0) {
             rtc::Candidate candidate(msg.substr(10));
             pc->addRemoteCandidate(candidate);
-            std::cout << "[Callee] Received and added ICE candidate." << std::endl;
+            core::log::debug("webrtc callee: received and added ICE candidate");
         }
     }
 }

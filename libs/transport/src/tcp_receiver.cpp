@@ -4,7 +4,7 @@
 #include <unistd.h>
 
 #include <cstring>
-#include <iostream>
+#include <ihrs/core/log.hpp>
 #include <stdexcept>
 #include <vector>
 
@@ -47,7 +47,7 @@ TCPReceiver::~TCPReceiver() {
 }
 
 void TCPReceiver::run() {
-    std::cout << "[TCPReceiver] Waiting for connection on port " << port_ << "...\n";
+    core::log::debug("tcp receiver: waiting for a connection on port %u", static_cast<unsigned>(port_));
 
     sockaddr_in client_addr{};
     socklen_t client_len = sizeof(client_addr);
@@ -55,7 +55,7 @@ void TCPReceiver::run() {
     const int client = ::accept(listen_sock_.load(), reinterpret_cast<sockaddr*>(&client_addr), &client_len);
     if (client < 0) {
         if (running_.load(std::memory_order_relaxed)) {
-            std::cerr << "[TCPReceiver] accept failed\n";
+            core::log::error("tcp receiver: accept failed on port %u", static_cast<unsigned>(port_));
         }
         return; // stop() closed the socket
     }
@@ -64,7 +64,7 @@ void TCPReceiver::run() {
     if (!running_.load()) {
         ::shutdown(client, SHUT_RDWR); // stop() raced with accept()
     }
-    std::cout << "[TCPReceiver] Client connected\n";
+    core::log::info("tcp receiver: client connected on port %u", static_cast<unsigned>(port_));
 
     std::vector<char> buffer(64 * 1024);
     while (running_.load(std::memory_order_relaxed)) {
@@ -75,7 +75,7 @@ void TCPReceiver::run() {
         callback_(std::string(buffer.data(), static_cast<std::size_t>(n))); // binary-safe
     }
 
-    std::cout << "[TCPReceiver] Client disconnected\n";
+    core::log::info("tcp receiver: client disconnected from port %u", static_cast<unsigned>(port_));
 }
 
 void TCPReceiver::stop() {

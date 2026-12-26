@@ -56,8 +56,11 @@ add_executable(ihrs_algo_tests
     algo/test_traversability.cpp
     algo/test_reach_arm.cpp
     algo/test_bumps.cpp
+    algo/test_state_machine.cpp
 )
-target_link_libraries(ihrs_algo_tests PRIVATE ihrs::algo GTest::gtest_main)
+# ihrs::core for the log in test_state_machine.cpp, without its strict warnings.
+target_link_libraries(ihrs_algo_tests PRIVATE ihrs::algo ihrs::core GTest::gtest_main)
+set_target_properties(ihrs_algo_tests PROPERTIES IHRS_RELAXED_WARNINGS ON)
 gtest_discover_tests(ihrs_algo_tests TIMEOUT 60)
 
 # Tool tests

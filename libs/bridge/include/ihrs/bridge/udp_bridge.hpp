@@ -1,5 +1,6 @@
 #pragma once
 
+#include <ihrs/core/log.hpp>
 #include <ihrs/core/typed.hpp>
 #include <ihrs/core/type_support.hpp>
 #include <ihrs/ipc/type_tag.hpp>
@@ -8,7 +9,6 @@
 
 #include <atomic>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <span>
@@ -132,8 +132,8 @@ private:
         }
         if (header.magic != detail::kPacketMagic || header.type_hash != hash_) {
             if (rejected_.fetch_add(1, std::memory_order_relaxed) == 0) {
-                std::fprintf(stderr, "ihrs::bridge: %s: dropping UDP datagrams that are not %s\n",
-                             topic_.c_str(), ipc::type_tag<T>().c_str());
+                core::log::warn("udp bridge: %s: dropping UDP datagrams that are not %s",
+                                topic_.c_str(), ipc::type_tag<T>().c_str());
             }
             return;
         }
