@@ -47,8 +47,9 @@ The demo robot (separate repository) drives the next features; see
    detector sometimes loses rocks it saw from afar.
 3. [ ] Automation: a scenario runner for unattended experiments, then missions. The runner is
    done (demo PRs #21, #22): worlds drawn from a seed, `scenario` writes one CSV row a run,
-   `sweep.sh` runs many seeds. A first sweep reached the end on 6 of 8 seeds. Next: why seeds
-   3 and 8 time out, a nightly sweep in CI, then missions.
+   `sweep.sh` runs many seeds. The first sweep's misses led to fixes (demo PR #23: waypoints
+   inside a rock's margin, the ground check); seeds 1–50 now reach the end 50 of 50, and a
+   nightly job sweeps 20 worlds (demo PR #24). Next: missions.
 4. [ ] RL for one narrow job (rough-ground driving first), trained outside InHouseROS.
 
 ## Toward industry use
