@@ -107,3 +107,70 @@ TEST(LaunchFile, ErrorsNameTheLine) {
                   .find("map2 is not in [set]"),
               std::string::npos);
 }
+
+namespace {
+
+using ihrs::tools::Decision;
+using ihrs::tools::Ended;
+using ihrs::tools::RestartPolicy;
+using Time = RestartPolicy::Clock::time_point;
+
+/// Starts at `t`, ends `ran` later, and moves `t` past the end and the wait asked for.
+Decision run_once(RestartPolicy& policy, Time& t, std::chrono::milliseconds ran, Ended how) {
+    policy.started(t);
+    t += ran;
+    const Decision d = policy.ended(t, how);
+    t += d.wait;
+    return d;
+}
+
+} // namespace
+
+TEST(RestartPolicy, SuccessRestartsOnlyWithAlways) {
+    Time t{};
+    RestartPolicy always(Restart::Always, 5);
+    EXPECT_EQ(run_once(always, t, 1000ms, Ended::Success).kind, Decision::Restart);
+    RestartPolicy on_failure(Restart::OnFailure, 5);
+    EXPECT_EQ(run_once(on_failure, t, 1000ms, Ended::Success).kind, Decision::Leave);
+    EXPECT_EQ(run_once(on_failure, t, 1000ms, Ended::Failure).kind, Decision::Restart);
+}
+
+TEST(RestartPolicy, FailureNeverRestartsWithNever) {
+    Time t{};
+    RestartPolicy never(Restart::Never, 5);
+    EXPECT_EQ(run_once(never, t, 1000ms, Ended::Failure).kind, Decision::Leave);
+}
+
+TEST(RestartPolicy, WaitsDoubleUpTo8s) {
+    Time t{};
+    RestartPolicy policy(Restart::OnFailure, 100);
+    std::vector<long> waits;
+    for (int i = 0; i < 6; ++i) {
+        waits.push_back(run_once(policy, t, 1000ms, Ended::Failure).wait.count());
+    }
+    EXPECT_EQ(waits, (std::vector<long>{500, 1000, 2000, 4000, 8000, 8000}));
+}
+
+TEST(RestartPolicy, WaitResetsAfter60sOfRunning) {
+    Time t{};
+    RestartPolicy policy(Restart::OnFailure, 100);
+    run_once(policy, t, 1000ms, Ended::Failure);
+    EXPECT_EQ(run_once(policy, t, 1000ms, Ended::Failure).wait, 1000ms);
+    EXPECT_EQ(run_once(policy, t, 61000ms, Ended::Failure).wait, 500ms);
+}
+
+TEST(RestartPolicy, GivesUpAfterTriesWithin60s) {
+    Time t{};
+    RestartPolicy policy(Restart::OnFailure, 2);
+    EXPECT_EQ(run_once(policy, t, 1000ms, Ended::Failure).kind, Decision::Restart);
+    EXPECT_EQ(run_once(policy, t, 1000ms, Ended::Failure).kind, Decision::Restart);
+    EXPECT_EQ(run_once(policy, t, 1000ms, Ended::Failure).kind, Decision::GiveUp);
+}
+
+TEST(RestartPolicy, OldRestartsDoNotCount) {
+    Time t{};
+    RestartPolicy policy(Restart::OnFailure, 2);
+    for (int i = 0; i < 6; ++i) {
+        EXPECT_EQ(run_once(policy, t, 70000ms, Ended::Failure).kind, Decision::Restart);
+    }
+}

@@ -18,6 +18,7 @@
 // See docs/design/launch.md.
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <deque>
@@ -301,5 +302,61 @@ inline LaunchSpec parse_launch(std::string_view text, std::string_view file_name
     }
     return spec;
 }
+
+/// How a program's run ended. A stall counts as a failure.
+enum class Ended { Success, Failure };
+
+struct Decision {
+    enum Kind { Restart, Leave, GiveUp } kind = Leave;
+    std::chrono::milliseconds wait{0}; // before restarting
+};
+
+/// When to restart one program: waits of 0.5 s doubling up to 8 s, back to 0.5 s after a
+/// run of 60 s or more, and given up on after more than `tries` restarts within 60 s.
+/// Times are given, so that tests need no clock.
+class RestartPolicy {
+public:
+    using Clock = std::chrono::steady_clock;
+
+    RestartPolicy(Restart rule, int tries) : rule_(rule), tries_(tries) {}
+
+    void started(Clock::time_point now) { started_ = now; }
+
+    Decision ended(Clock::time_point now, Ended how) {
+        using namespace std::chrono_literals;
+        const bool again =
+            rule_ == ihrs::tools::Restart::Always ||
+            (rule_ == ihrs::tools::Restart::OnFailure && how == Ended::Failure);
+        if (!again) {
+            return {Decision::Leave, 0ms};
+        }
+        while (!restarts_.empty() && now - restarts_.front() >= kWindow) {
+            restarts_.pop_front();
+        }
+        if (static_cast<int>(restarts_.size()) >= tries_) {
+            return {Decision::GiveUp, 0ms};
+        }
+        restarts_.push_back(now);
+        if (now - started_ >= kWindow) {
+            next_wait_ = kFirstWait;
+        }
+        const std::chrono::milliseconds wait = next_wait_;
+        next_wait_ = std::min(next_wait_ * 2, kLongestWait);
+        return {Decision::Restart, wait};
+    }
+
+    [[nodiscard]] int restarts() const noexcept { return static_cast<int>(restarts_.size()); }
+
+    static constexpr std::chrono::milliseconds kFirstWait{500};
+    static constexpr std::chrono::milliseconds kLongestWait{8000};
+    static constexpr std::chrono::seconds kWindow{60};
+
+private:
+    ihrs::tools::Restart rule_;
+    int tries_;
+    Clock::time_point started_{};
+    std::deque<Clock::time_point> restarts_;
+    std::chrono::milliseconds next_wait_ = kFirstWait;
+};
 
 } // namespace ihrs::tools
