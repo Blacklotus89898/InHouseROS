@@ -74,7 +74,8 @@ void emit(State& s, Level level, std::string_view text) {
 }
 
 State& state() {
-    static State s;
+    // Never destroyed: objects destroyed after main may still log.
+    static State& s = *new State;
     static const bool warned = [] {
         if (!s.bad_level.empty()) {
             emit(s, Level::warn,

@@ -172,6 +172,14 @@ TEST(Log, IhrsNodeNamesTheProgram) {
     EXPECT_EQ(out.rfind("[astar] ", 0), 0u) << out;
 }
 
+TEST(Log, WorksAfterMain) {
+    const std::vector<std::string> lines = lines_of(run_writer("", "exit"));
+    ASSERT_EQ(lines.size(), 2u) << run_writer("", "exit");
+    EXPECT_EQ(lines[1].rfind("[a name too long to be stored inside the string] ", 0), 0u)
+        << lines[1];
+    EXPECT_NE(lines[1].find("after main"), std::string::npos);
+}
+
 TEST(Log, LinesFromThreadsStayWhole) {
     const std::vector<std::string> lines = lines_of(run_writer("", "threads"));
     EXPECT_EQ(lines.size(), 1600u);
