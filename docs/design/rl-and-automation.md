@@ -25,6 +25,12 @@ Two kinds, built in this order.
 
 Runs the whole stack headless, many times, and writes down what happened.
 
+Built in the demo (PRs #21 and #22, its `docs/design/scenarios.md`): `sim3d --seed`,
+`scenario <file>` (one run, one CSV row) and `scripts/sweep.sh` (many seeds side by side). It
+differs from the sketch below in three ways: a fresh stack per run instead of a `/sim_reset`
+topic (every mapper and planner keeps state); no bag and no planner settings in the file yet;
+and the nightly CI sweep is still to come. The sketch as first written:
+
 - A scenario is a small file: terrain seed, route or goal, map mode (`truth` or `sensors`),
   planner and arbiter settings, sim speed, a time limit.
 - `scenarios run <files...>` starts the programs (like `run.sh --3d`), runs `sim3d` at x4, records
