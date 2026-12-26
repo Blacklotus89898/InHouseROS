@@ -61,7 +61,8 @@ Most valuable first; ticked items are done:
    report ([demo #17](https://github.com/Blacklotus89898/ihrs-demo-robot/pull/17)).
 4. [x] A launch file and supervisor in place of the demos' shell scripts: `ihrs launch`, with
    restart rules and settings ([design](design/launch.md), [ADR 0028](adr/0028-launch-files.md)).
-   The demo moves to launch files in its own PR.
+   The demo runs from launch files
+   ([demo #18](https://github.com/Blacklotus89898/ihrs-demo-robot/pull/18)).
 5. Logging with levels, node names and timestamps instead of `printf`.
 
 Further off: message schemas with generated code (other languages, readable old
@@ -79,7 +80,7 @@ authentication on network transports, hardware drivers, and speed tracking in CI
   version is not noticed. Rings written by tools are checked by size only.
 - `ihrs topic` sees shared-memory rings only, not topics that stay inside one process.
 - Heartbeats come from programs that publish through `ShmRingTopicSink` with an executor;
-  nothing acts on a stall yet.
+  only `ihrs launch` (`watch`) acts on a stall.
 - `ihrs::algo` has tests for math, PID, the occupancy grid, the planners, the elevation map,
   traversability, bumps and the reaching arm only, and uses relaxed warnings. `Arm3D` and
   `SixLinkArm` have no tests.
