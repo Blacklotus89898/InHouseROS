@@ -2,6 +2,7 @@
 // plays them back (bag record, play, info).
 #include "bag.hpp"
 #include "field_format.hpp"
+#include "launch.hpp"
 
 #include <ihrs/ipc/ring_info.hpp>
 
@@ -38,8 +39,11 @@ using ihrs::ipc::RingInfo;
 constexpr std::string_view kUsage =
     "Usage: ihrs topic <command>\n"
     "       ihrs bag <command>\n"
+    "       ihrs launch <file> [name=value ...]\n"
     "\n"
-    "Looks at topics that other processes publish through shared-memory rings.\n"
+    "Looks at topics that other processes publish through shared-memory rings, and\n"
+    "launch starts a robot's programs from a file, restarting those that crash or stall\n"
+    "(docs/design/launch.md); name=value changes a value of the file's [set].\n"
     "\n"
     "  list                        all topics of this user on this machine\n"
     "  top [options]               all topics with their rate and latest sample, live\n"
@@ -856,6 +860,9 @@ int main(int argc, char** argv) {
         return 0;
     }
     try {
+        if (!args.empty() && args[0] == "launch") {
+            return ihrs::tools::run_launch(args);
+        }
         run(args);
         return 0;
     } catch (const UsageError& e) {
