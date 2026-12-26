@@ -1,6 +1,6 @@
 # `ihrs launch`: start, watch and restart a robot's programs
 
-Status: proposed (roadmap "Toward industry use", item 4).
+Status: accepted ([ADR 0028](../adr/0028-launch-files.md)); roadmap "Toward industry use", item 4.
 
 ## Why
 
@@ -62,9 +62,10 @@ view =                    # `view=--view` opens sim3d's window
 [defaults]                # applies to every program below unless it says otherwise
 restart = on-failure      # always | on-failure | never
 tries = 5                 # restarts allowed within 60 s, then it is given up on
+path = build              # where programs are looked up first, relative to the file
 
 [sim3d]
-run = sim3d ${view}       # looked up next to the file, then in PATH
+run = sim3d ${view}       # looked up in `path` (default: the file's folder), then in PATH
 watch = /odom 2s          # restart if /odom is stalled for 2 s
 required = true           # given up on: stop everything, exit 1
 
@@ -108,6 +109,11 @@ optional = true           # not built (no SDL2): skipped, with one line saying s
 - **More than `tries` restarts within 60 s:** the program is given up on, and the
   supervisor says so once. If the program is `required`, everything stops and the
   supervisor exits 1.
+- **When a program's main process ends:** whatever it left in its process group is killed.
+  Shells start background commands with SIGINT ignored, and a restart must not find the
+  last run's children still there.
+- **Every program ended, none due a restart:** the supervisor exits, 0 if none failed,
+  else 1.
 - **Ctrl+C or SIGTERM:** SIGINT to every program, SIGKILL to any still running after 3 s.
   The supervisor exits 0, or 1 if a required program was given up on.
 - **Output:** each line a program writes gets its name in front. Every start, exit, stall,

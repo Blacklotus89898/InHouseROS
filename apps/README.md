@@ -7,7 +7,39 @@ Each executable is named after its source file and built to `build/<preset>/bin`
 | Program | What it does |
 | :--- | :--- |
 | `bridge` | Forwards topics between shared memory and UDP, set up from the command line (`bridge --help`) |
-| `ihrs` | Looks at the topics of other processes, publishes on them, records and plays them back, see below |
+| `ihrs` | Looks at the topics of other processes, publishes on them, records and plays them back, and launches a robot's programs from a file, see below |
+
+### `ihrs launch`
+
+Starts the programs a launch file lists, restarts those that crash or stall, and stops them
+all on Ctrl+C. The file format and the rules are in [docs/design/launch.md](../docs/design/launch.md).
+
+```ini
+[set]
+map = sensors              # ihrs launch rover.launch map=truth
+[defaults]
+path = build               # where the programs are, relative to the file
+[sim3d]
+run = sim3d
+watch = /odom 2s           # restarted if /odom's publisher stops beating for 2 s
+required = true            # given up on: stop everything
+[terrain_map]
+run = terrain_map --source ${map}
+after = /odom              # started once /odom has a live publisher
+```
+
+```console
+$ ihrs launch rover.launch map=truth
+launch: sim3d started (pid 4100)
+launch: terrain_map started (pid 4107)
+launch: sim3d stalled: /odom silent for 2.1s
+launch: sim3d killed by signal 15
+launch: sim3d restarting in 0.5s
+launch: sim3d started (pid 4123)
+```
+
+A program that fails or stalls is restarted after 0.5 s, then 1, 2, 4 and 8 s. After more
+than `tries` restarts (5) within 60 s, it is given up on.
 
 ### `ihrs topic`
 

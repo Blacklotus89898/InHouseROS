@@ -381,6 +381,14 @@ flowchart LR
     VIZ -.-> LOCALIZATION
 ```
 
+### Launching programs
+
+`ihrs launch` ([ADR 0028](adr/0028-launch-files.md)) starts the programs of a launch file,
+each in its own process group, and runs one poll loop over their output pipes. It restarts a
+program that exits with an error, is killed, or whose watched topic stalls. A topic is
+stalled when its publisher is alive and its beat is older than the limit, read with
+`list_rings()`. Ctrl+C sends SIGINT to every group, and SIGKILL after 3 s.
+
 ## 7. Threading model summary
 
 | Component | Threads | Synchronization |
