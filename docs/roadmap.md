@@ -45,11 +45,15 @@ The demo robot (separate repository) drives the next features; see
    from the lidar (demo PR #14: 8 runs in 10 make both pickups). Open, before lidar pickups
    go into CI: grips that miss 3 times, a rock dropped beside the bin goes unnoticed, and the
    detector sometimes loses rocks it saw from afar.
-3. [ ] Automation: a scenario runner for unattended experiments, then missions. The runner is
+3. [x] Automation: a scenario runner for unattended experiments, then missions. The runner is
    done (demo PRs #21, #22): worlds drawn from a seed, `scenario` writes one CSV row a run,
    `sweep.sh` runs many seeds. The first sweep's misses led to fixes (demo PR #23: waypoints
    inside a rock's margin, the ground check); seeds 1–50 now reach the end 50 of 50, and a
-   nightly job sweeps 20 worlds (demo PR #24). Next: missions.
+   nightly job sweeps 20 worlds (demo PR #24). Missions are done too (demo PRs #29, #30): a
+   text file of steps (`drive_to`, `pick`, `wait`, `return`) that `mission` works through in
+   place of the route, with status, pause/resume/abort and simple recovery (skip a failed
+   pick, fail on tipping or a time limit); scenarios run them. The tour mission on seeds 1–20:
+   done 20 of 20. Not yet: `scan`, `place`, backing off to replan, branches.
 4. [x] RL for one narrow job (rough-ground driving first), trained outside InHouseROS. Done in
    the demo (PRs #25–#28): a Gymnasium environment on the worlds `sim3d` exports, PPO for 15
    minutes on a laptop, the network as plain numbers run in C++ by `rl_driver` (`driver=rl`).
