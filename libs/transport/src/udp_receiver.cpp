@@ -4,7 +4,7 @@
 #include <unistd.h>
 
 #include <cstring>
-#include <iostream>
+#include <ihrs/core/log.hpp>
 #include <stdexcept>
 #include <vector>
 
@@ -50,7 +50,7 @@ void UDPReceiver::run() {
     std::vector<char> buffer(kMaxDatagramSize);
     sockaddr_in sender_addr{};
 
-    std::cout << "[UDPReceiver] Listening on port " << port_ << "...\n";
+    core::log::debug("udp receiver: listening on port %u", static_cast<unsigned>(port_));
     while (running_.load(std::memory_order_relaxed)) {
         socklen_t sender_len = sizeof(sender_addr);
         const ssize_t n = recvfrom(sock_, buffer.data(), buffer.size(), 0,

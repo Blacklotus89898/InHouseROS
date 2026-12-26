@@ -7,8 +7,13 @@ add_executable(ihrs_core_tests
     core/test_event_source.cpp
     core/test_context_timers.cpp
     core/test_typed.cpp
+    core/test_log.cpp
 )
 target_link_libraries(ihrs_core_tests PRIVATE ihrs::core GTest::gtest_main)
+add_executable(log_writer core/log_writer.cpp)
+target_link_libraries(log_writer PRIVATE ihrs::core)
+target_compile_definitions(ihrs_core_tests PRIVATE LOG_WRITER="$<TARGET_FILE:log_writer>")
+add_dependencies(ihrs_core_tests log_writer)
 gtest_discover_tests(ihrs_core_tests TIMEOUT 60)
 # Again as on kernels before 5.16, which lack futex_waitv().
 add_test(NAME NoFutexWaitv.Core COMMAND ihrs_core_tests --gtest_filter=EventSource*:Executor*)
@@ -51,8 +56,11 @@ add_executable(ihrs_algo_tests
     algo/test_traversability.cpp
     algo/test_reach_arm.cpp
     algo/test_bumps.cpp
+    algo/test_state_machine.cpp
 )
-target_link_libraries(ihrs_algo_tests PRIVATE ihrs::algo GTest::gtest_main)
+# ihrs::core for the log in test_state_machine.cpp, without its strict warnings.
+target_link_libraries(ihrs_algo_tests PRIVATE ihrs::algo ihrs::core GTest::gtest_main)
+set_target_properties(ihrs_algo_tests PROPERTIES IHRS_RELAXED_WARNINGS ON)
 gtest_discover_tests(ihrs_algo_tests TIMEOUT 60)
 
 # Tool tests
@@ -65,8 +73,9 @@ if(TARGET ihrs)
   add_executable(launch_beater tools/launch_beater.cpp)
   target_link_libraries(launch_beater PRIVATE ihrs::ipc)
   target_compile_definitions(ihrs_tool_tests PRIVATE IHRS_TOOL="$<TARGET_FILE:ihrs>"
-                             LAUNCH_BEATER="$<TARGET_FILE:launch_beater>")
-  add_dependencies(ihrs_tool_tests ihrs launch_beater)
+                             LAUNCH_BEATER="$<TARGET_FILE:launch_beater>"
+                             LOG_WRITER="$<TARGET_FILE:log_writer>")
+  add_dependencies(ihrs_tool_tests ihrs launch_beater log_writer)
 endif()
 gtest_discover_tests(ihrs_tool_tests TIMEOUT 60)
 

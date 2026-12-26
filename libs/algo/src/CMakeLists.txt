@@ -38,6 +38,9 @@ target_include_directories(ihrs_algo SYSTEM PUBLIC
 )
 target_compile_features(ihrs_algo PUBLIC cxx_std_20)
 target_link_libraries(ihrs_algo PRIVATE $<BUILD_INTERFACE:ihrs_warnings_legacy>)
+# The log of ihrs::core, without its strict warnings (see cmake/IhrsWarnings.cmake).
+target_link_libraries(ihrs_algo PRIVATE ihrs::core)
+set_target_properties(ihrs_algo PROPERTIES IHRS_RELAXED_WARNINGS ON)
 
 # The SDL2 window for graphs: only for the examples, never installed.
 find_package(SDL2 QUIET)

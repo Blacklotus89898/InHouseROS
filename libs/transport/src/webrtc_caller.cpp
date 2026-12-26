@@ -1,5 +1,5 @@
 #include "ihrs/transport/webrtc_caller.hpp"
-#include <iostream>
+#include <ihrs/core/log.hpp>
 #include <stdexcept>
 #include <cstring>
 #include <sys/socket.h>
@@ -39,9 +39,9 @@ void WebRTCCaller::start() {
 void WebRTCCaller::send_data(const std::string& msg) {
     if (dataChannel && dataChannel->isOpen()) {
         dataChannel->send(msg);
-        std::cout << "[Caller] Sent data: " << msg << std::endl;
+        core::log::debug("webrtc caller: sent data: %s", msg.c_str());
     } else {
-        std::cerr << "[Caller] Data channel not open yet!" << std::endl;
+        core::log::warn("webrtc caller: data channel not open yet");
     }
 }
 
@@ -61,7 +61,7 @@ void WebRTCCaller::close() {
         peerConnection.reset();
     }
 
-    std::cout << "[Caller] Shutdown complete." << std::endl;
+    core::log::info("webrtc caller: shutdown complete");
 }
 
 void WebRTCCaller::setup_socket() {
@@ -73,9 +73,9 @@ void WebRTCCaller::setup_socket() {
     addr.sin_port = htons(port);
     inet_pton(AF_INET, serverIp.c_str(), &addr.sin_addr);
 
-    std::cout << "[Caller] Connecting to signaling server..." << std::endl;
+    core::log::debug("webrtc caller: connecting to signaling server");
     if (connect(sock, (sockaddr*)&addr, sizeof(addr)) < 0) throw std::runtime_error("Failed to connect");
-    std::cout << "[Caller] Connected to signaling server." << std::endl;
+    core::log::info("webrtc caller: connected to signaling server");
 }
 
 void WebRTCCaller::setup_peer_connection() {
@@ -85,7 +85,7 @@ void WebRTCCaller::setup_peer_connection() {
     });
 
     peerConnection->onStateChange([this](rtc::PeerConnection::State state) {
-        std::cout << "[Caller] State changed: " << state_to_string(state) << std::endl;
+        core::log::debug("webrtc caller: state changed: %s", state_to_string(state));
         connected = (state == rtc::PeerConnection::State::Connected);
         cv.notify_all();
     });
@@ -98,7 +98,7 @@ void WebRTCCaller::setup_peer_connection() {
 
 void WebRTCCaller::setup_data_channel() {
     dataChannel->onOpen([this]() {
-        std::cout << "[Caller] Data channel open." << std::endl;
+        core::log::info("webrtc caller: data channel open");
         dataChannelReady = true;
         cv.notify_all();
     });
@@ -107,9 +107,9 @@ void WebRTCCaller::setup_data_channel() {
         std::visit([](auto&& data) {
             using T = std::decay_t<decltype(data)>;
             if constexpr (std::is_same_v<T, std::string>)
-                std::cout << "[Caller] Received message: " << data << std::endl;
+                core::log::debug("webrtc caller: received message: %s", data.c_str());
             else if constexpr (std::is_same_v<T, rtc::binary>)
-                std::cout << "[Caller] Received binary message, size: " << data.size() << std::endl;
+                core::log::debug("webrtc caller: received binary message, size: %zu", data.size());
         }, msg);
     });
 }
@@ -130,10 +130,10 @@ void WebRTCCaller::handle_signaling() {
 void WebRTCCaller::wait_for_connection() {
     std::unique_lock<std::mutex> lock(mtx);
     if (!cv.wait_for(lock, std::chrono::seconds(30), [this] { return connected.load(); }))
-        std::cerr << "[Caller] Timeout waiting for connection." << std::endl;
+        core::log::error("webrtc caller: timeout waiting for connection");
 
     if (!cv.wait_for(lock, std::chrono::seconds(10), [this] { return dataChannelReady.load(); }))
-        std::cerr << "[Caller] Timeout waiting for data channel." << std::endl;
+        core::log::error("webrtc caller: timeout waiting for data channel");
 }
 
 void WebRTCCaller::send_message(const std::string& msg) {

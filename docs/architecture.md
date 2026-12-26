@@ -389,6 +389,16 @@ program that exits with an error, is killed, or whose watched topic stalls. A to
 stalled when its publisher is alive and its beat is older than the limit, read with
 `list_rings()`. Ctrl+C sends SIGINT to every group, and SIGKILL after 3 s.
 
+### Logging
+
+The libraries log through `ihrs::core::log` ([ADR 0029](adr/0029-logging.md)): one line per
+message on stderr, `[name] HH:MM:SS.mmm level message`, written with a single `write(2)` so
+that lines from different threads stay whole. `IHRS_LOG` chooses the level (`debug`, `info`,
+`warn`, `error`, `off`; default `info`) and `IHRS_NODE` the name, which `ihrs launch` sets to
+each program's name in the file. The level is an atomic; the sink set with `set_sink` is
+copied under a mutex and called after it is released, so no lock is held while a line is
+written or a sink runs.
+
 ## 7. Threading model summary
 
 | Component | Threads | Synchronization |

@@ -41,6 +41,11 @@ launch: sim3d started (pid 4123)
 A program that fails or stalls is restarted after 0.5 s, then 1, 2, 4 and 8 s. After more
 than `tries` restarts (5) within 60 s, it is given up on.
 
+Each line a program prints is shown after `[name] `, its section in the file. Programs that
+log through `ihrs::core::log` get `IHRS_NODE=<name>`, so their lines carry the same prefix
+once: `[astar] 04:12:03.452 warn  no path`. Set `IHRS_LOG=debug` (or `warn`, `error`, `off`)
+in the environment of `ihrs launch` to choose what they log.
+
 ### `ihrs topic`
 
 Works on any topic published through a shared-memory ring (`ShmRingTopicSink`,

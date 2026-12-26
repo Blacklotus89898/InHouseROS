@@ -83,7 +83,9 @@ optional = true           # not built (no SDL2): skipped, with one line saying s
 ```
 
 - A section is one program; its name prefixes the program's output (`[sim3d] ...`) and
-  names it in the supervisor's messages.
+  names it in the supervisor's messages. The program gets it as `IHRS_NODE`, so lines it
+  logs through `ihrs::core::log` already start with `[sim3d] ` and are not prefixed again
+  ([ADR 0029](../adr/0029-logging.md)).
 - `run` is split on spaces; no shell, so no quoting rules beyond that. `${name}` takes a
   value from `[set]`, and a name not set is an error before anything starts.
 - `run` is split on spaces after values are put in, and empty words are dropped, so an

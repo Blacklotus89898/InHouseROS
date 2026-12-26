@@ -3,6 +3,7 @@
 #include <ihrs/core/context.hpp>
 #include <ihrs/core/event_source.hpp>
 #include <ihrs/core/executor.hpp>
+#include <ihrs/core/log.hpp>
 #include <ihrs/ipc/ring_info.hpp>
 
 #include <gtest/gtest.h>
@@ -96,6 +97,12 @@ struct NotSample {
 TEST(UdpBridgeTest, SourceDropsDatagramsOfAnotherType) {
     core::Context ctx;
     auto node = ctx.create_node("tags");
+    std::mutex logged_mutex;
+    std::vector<std::pair<core::log::Level, std::string>> logged;
+    core::log::set_sink([&](const core::log::Record& r) {
+        const std::lock_guard lock(logged_mutex);
+        logged.emplace_back(r.level, std::string(r.text));
+    });
     bridge::UdpTopicSource<Sample> source(node, "/in", 0);
     bridge::UdpTopicSink<NotSample> sink(node, "/out", "127.0.0.1", source.port());
     std::atomic<int> received{0};
@@ -115,6 +122,12 @@ TEST(UdpBridgeTest, SourceDropsDatagramsOfAnotherType) {
     EXPECT_EQ(source.rejected(), 3U);
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     EXPECT_EQ(received.load(), 0);
+    core::log::set_sink({});
+    const std::lock_guard lock(logged_mutex);
+    ASSERT_EQ(logged.size(), 1U); // once, not for every datagram
+    EXPECT_EQ(logged[0].first, core::log::Level::warn);
+    EXPECT_NE(logged[0].second.find("/in"), std::string::npos) << logged[0].second;
+    EXPECT_NE(logged[0].second.find("dropping UDP datagrams"), std::string::npos);
 }
 
 namespace {

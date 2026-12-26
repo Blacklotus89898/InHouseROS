@@ -25,6 +25,7 @@ The only list of planned work. Decisions are in [`adr/`](adr/README.md).
 - [x] Heartbeats: a stuck publisher shows as stalled ([ADR 0027](adr/0027-heartbeats-in-ring-headers.md))
 - [x] `ihrs launch`: start a robot's programs from one file, restart those that crash or
   stall ([ADR 0028](adr/0028-launch-files.md))
+- [x] Logging with levels, names and timestamps ([ADR 0029](adr/0029-logging.md))
 
 ## Next, in order
 
@@ -63,7 +64,9 @@ Most valuable first; ticked items are done:
    restart rules and settings ([design](design/launch.md), [ADR 0028](adr/0028-launch-files.md)).
    The demo runs from launch files
    ([demo #18](https://github.com/Blacklotus89898/ihrs-demo-robot/pull/18)).
-5. Logging with levels, node names and timestamps instead of `printf`.
+5. [x] Logging with levels, node names and timestamps instead of `printf`
+   ([design](design/logging.md), [ADR 0029](adr/0029-logging.md)). The demo moves to it in
+   its own PR.
 
 Further off: message schemas with generated code (other languages, readable old
 recordings), packages (deb, Conan or vcpkg), an e-stop topic every motion node obeys,
