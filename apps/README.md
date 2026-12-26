@@ -90,7 +90,8 @@ $ ihrs topic pub /cmd_vel 0.5 -0.2 --as f64x2
 
 A ring has one publisher: `pub` refuses a topic whose publisher is alive, and takes over
 one whose publisher died, keeping its segment. A new topic gets the segment named after it,
-or `--segment`. Values follow `--as` in order and may be negative.
+or `--segment`. With `--segment`, only that segment counts, so a second robot with its own
+segments can be driven while the first runs. Values follow `--as` in order and may be negative.
 
 ### `ihrs bag`
 

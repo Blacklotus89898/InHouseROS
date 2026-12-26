@@ -249,6 +249,19 @@ TEST(IhrsToolTest, PubRefusesATopicWithALivePublisher) {
     EXPECT_HAS(out.text, "already has a publisher");
 }
 
+// Two robots, each with its own segments, publish the same topics.
+TEST(IhrsToolTest, PubWithASegmentIgnoresOtherRingsOfTheTopic) {
+    Robot robot("/ihrs_test_tool_pub_robot_a", "/tool/shared");
+    const Output other = run("topic pub /tool/shared 0.5 7 --as f64,i32 --segment "
+                             "/ihrs_test_tool_pub_robot_b --count 1");
+    EXPECT_EQ(other.status, 0) << other.text;
+    const Output same = run("topic pub /tool/shared 0.5 7 --as f64,i32 --segment "
+                            "/ihrs_test_tool_pub_robot_a --count 1");
+    EXPECT_EQ(same.status, 1);
+    EXPECT_HAS(same.text, "already has a publisher");
+    ::shm_unlink("/ihrs_test_tool_pub_robot_b");
+}
+
 TEST(IhrsToolTest, PubExplainsBadValuesAndMissingFields) {
     Output out = run("topic pub /ihrs_test_tool_pub_bad 1 --as f64,i32 --count 1");
     EXPECT_EQ(out.status, 1);
