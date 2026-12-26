@@ -303,7 +303,7 @@ inline LaunchSpec parse_launch(std::string_view text, std::string_view file_name
     return spec;
 }
 
-/// `ihrs launch <file> [name=value ...]`: runs until Ctrl+C or SIGTERM (then 0), until every
+/// `ihrs launch <file> [name=value ...]`: runs until Ctrl+C, SIGTERM or SIGHUP (then 0), until every
 /// program has ended (0 if none failed, else 1), or until a required program is given up on
 /// (1). In launch.cpp. Throws LaunchError for a bad file or arguments.
 int run_launch(const std::vector<std::string>& args);
