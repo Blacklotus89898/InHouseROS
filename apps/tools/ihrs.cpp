@@ -67,7 +67,9 @@ constexpr std::string_view kUsage =
     "                  against the size of an existing one\n"
     "  --rate hz       samples per second (default 10)\n"
     "  --count n       stop after n samples (default: at Ctrl+C)\n"
-    "  --segment name  the shared-memory segment of a new topic (default: the topic)\n"
+    "  --segment name  the shared-memory segment to publish on (default: the topic's,\n"
+    "                  or one named after a new topic); other rings of the topic are\n"
+    "                  left alone\n"
     "  --depth n       samples the ring of a new topic keeps (default 16)\n"
     "pub takes over a topic whose publisher has died, and refuses one that has a\n"
     "live publisher. Values may be negative: -0.5.\n"
@@ -301,8 +303,10 @@ struct PubTarget {
 /// The dead ring carrying `name`, or a new one.
 PubTarget find_pub_target(const std::string& name, const PubOptions& o) {
     std::vector<RingInfo> found = ihrs::ipc::list_rings();
+    // With --segment, only that segment counts: other rings may carry the same topic, for
+    // example those of a second robot with its own segments.
     std::erase_if(found, [&](const RingInfo& r) {
-        return r.segment != name && r.topic != name && (!o.segment || r.segment != *o.segment);
+        return o.segment ? r.segment != *o.segment : r.segment != name && r.topic != name;
     });
     for (const RingInfo& r : found) {
         if (r.publisher_alive) {
