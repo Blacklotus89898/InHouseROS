@@ -406,7 +406,7 @@ written or a sink runs.
 | `core::Broker` | any publisher thread, one spinning thread | one mutex; callbacks never run concurrently |
 | `core::Executor` | caller of `spin()` blocks; `stop()` from anywhere | atomic flag + the broker's futex word |
 | `ipc::ShmRing*<T>` | caller's thread; one per endpoint | lock-free; futex to sleep |
-| `transport::TCP/UdpReceiver` | dedicated `run()` thread | atomic flag; `shutdown()` unblocks syscalls |
+| `transport::TcpReceiver`, `UdpReceiver` | dedicated `run()` thread | atomic flag; `shutdown()` unblocks syscalls |
 
 ## 8. Build and test infrastructure
 

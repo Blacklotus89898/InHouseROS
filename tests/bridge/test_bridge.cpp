@@ -92,8 +92,8 @@ struct NotSample {
 };
 } // namespace
 
-// Each datagram carries the type's tag: one of another type, of the old bare format, or too
-// short to hold the header is dropped and counted.
+// Each datagram carries the type's tag: one of another type, of the old bare format, too
+// short to hold the header, or empty is dropped and counted.
 TEST(UdpBridgeTest, SourceDropsDatagramsOfAnotherType) {
     core::Context ctx;
     auto node = ctx.create_node("tags");
@@ -116,10 +116,11 @@ TEST(UdpBridgeTest, SourceDropsDatagramsOfAnotherType) {
     (void)raw.send(std::as_bytes(std::span(&bare, 1)));
     const std::array<std::byte, 3> tiny{};
     (void)raw.send(std::span<const std::byte>(tiny));
-    for (int i = 0; i < 200 && source.rejected() < 3; ++i) {
+    (void)raw.send(std::span<const std::byte>{}); // empty: reaches the source, is no Sample
+    for (int i = 0; i < 200 && source.rejected() < 4; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    EXPECT_EQ(source.rejected(), 3U);
+    EXPECT_EQ(source.rejected(), 4U);
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     EXPECT_EQ(received.load(), 0);
     core::log::set_sink({});

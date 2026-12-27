@@ -68,13 +68,13 @@ void TcpReceiver::run() {
     }
     core::log::info("tcp receiver: client connected on port %u", static_cast<unsigned>(port_));
 
-    std::vector<char> buffer(64 * 1024);
+    std::vector<std::byte> buffer(64 * 1024);
     while (running_.load(std::memory_order_relaxed)) {
         const ssize_t n = recv(client, buffer.data(), buffer.size(), 0);
         if (n <= 0) {
             break; // peer closed or stop() shut the socket down
         }
-        callback_(std::string(buffer.data(), static_cast<std::size_t>(n))); // binary-safe
+        callback_(std::span(buffer.data(), static_cast<std::size_t>(n)));
     }
 
     core::log::info("tcp receiver: client disconnected from port %u", static_cast<unsigned>(port_));

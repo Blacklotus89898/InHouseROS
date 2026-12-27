@@ -28,6 +28,8 @@ Receivers (inbound):
 - `stop()` (from any other thread) unblocks `accept()`/`recv()`/`recvfrom()`
   via `shutdown()`, so `run()` returns promptly. This is what makes the
   receivers unit-testable.
+- The callback gets the bytes as `std::span<const std::byte>`, valid only during the call;
+  a UDP callback may get an empty one (an empty datagram).
 - TCP delivers a **byte stream**: one `send()` may arrive as several
   callbacks and vice versa — frame your protocol above this layer. UDP
   preserves datagram boundaries but may drop or reorder.

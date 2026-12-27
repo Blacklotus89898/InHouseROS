@@ -1,7 +1,9 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <functional>
+#include <span>
 #include <string>
 
 #include <netinet/in.h>
@@ -17,7 +19,8 @@ namespace ihrs::transport {
 /// run() thread before destroying the receiver.
 class TcpReceiver {
 public:
-    using Callback = std::function<void(const std::string&)>;
+    /// Gets the bytes received, valid only during the call: copy what must outlive it.
+    using Callback = std::function<void(std::span<const std::byte>)>;
 
     /// Binds and listens on `port` on all interfaces; port 0 lets the OS pick a free one (see
     /// port()). Throws std::runtime_error on socket/bind/listen failure.

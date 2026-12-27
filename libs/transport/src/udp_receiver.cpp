@@ -47,7 +47,7 @@ UdpReceiver::~UdpReceiver() {
 
 void UdpReceiver::run() {
     // Largest possible UDP payload: anything smaller silently truncates.
-    std::vector<char> buffer(kMaxDatagramSize);
+    std::vector<std::byte> buffer(kMaxDatagramSize);
     sockaddr_in sender_addr{};
 
     core::log::debug("udp receiver: listening on port %u", static_cast<unsigned>(port_));
@@ -55,13 +55,13 @@ void UdpReceiver::run() {
         socklen_t sender_len = sizeof(sender_addr);
         const ssize_t n = recvfrom(sock_, buffer.data(), buffer.size(), 0,
                                    reinterpret_cast<sockaddr*>(&sender_addr), &sender_len);
-        if (n <= 0) {
-            if (!running_.load(std::memory_order_relaxed)) {
-                break; // stop() shut the socket down
-            }
+        if (!running_.load(std::memory_order_relaxed)) {
+            break; // stop() shut the socket down
+        }
+        if (n < 0) {
             continue;
         }
-        callback_(std::string(buffer.data(), static_cast<std::size_t>(n))); // binary-safe
+        callback_(std::span(buffer.data(), static_cast<std::size_t>(n))); // may be empty
     }
 }
 

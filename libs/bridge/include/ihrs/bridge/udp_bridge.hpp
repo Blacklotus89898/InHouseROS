@@ -100,7 +100,7 @@ public:
     UdpTopicSource(core::NodeHandle node, std::string topic, int port)
         : pub_(node.create_publisher<T>(topic)), topic_(std::move(topic)) {
         receiver_ = std::make_unique<transport::UdpReceiver>(
-            port, [this](const std::string& chunk) { feed(chunk); });
+            port, [this](std::span<const std::byte> datagram) { feed(datagram); });
         worker_ = std::thread([this] { receiver_->run(); });
     }
 
@@ -125,7 +125,7 @@ public:
     }
 
 private:
-    void feed(const std::string& datagram) {
+    void feed(std::span<const std::byte> datagram) {
         detail::PacketHeader header;
         if (datagram.size() == sizeof(header) + sizeof(T)) {
             std::memcpy(&header, datagram.data(), sizeof(header));
@@ -138,7 +138,7 @@ private:
             return;
         }
         pub_->publish(core::Codec<T>::decode(
-            reinterpret_cast<const std::byte*>(datagram.data() + sizeof(header))));
+            datagram.data() + sizeof(header)));
     }
 
     std::shared_ptr<core::Pub<T>> pub_;
