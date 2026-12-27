@@ -75,9 +75,9 @@ public:
 private:
     void send(const T& v) {
         const detail::PacketHeader header{.type_hash = hash_};
-        encoded_.resize(sizeof(header) + core::Codec<T>::encoded_size(v));
+        encoded_.resize(sizeof(header) + sizeof(T));
         std::memcpy(encoded_.data(), &header, sizeof(header));
-        core::Codec<T>::encode(v, encoded_.data() + sizeof(header));
+        std::memcpy(encoded_.data() + sizeof(header), &v, sizeof(T));
         (void)sender_->send(std::span<const std::byte>(encoded_));
     }
 
@@ -137,8 +137,9 @@ private:
             }
             return;
         }
-        pub_->publish(core::Codec<T>::decode(
-            datagram.data() + sizeof(header)));
+        T value;
+        std::memcpy(&value, datagram.data() + sizeof(header), sizeof(T));
+        pub_->publish(value);
     }
 
     std::shared_ptr<core::Pub<T>> pub_;

@@ -8,7 +8,6 @@
 #include <chrono>
 #include <string>
 #include <thread>
-#include <cstring>
 #include <vector>
 
 using namespace ihrs::core;
@@ -24,32 +23,6 @@ struct TextPayload {
   std::string text;
 };
 
-// A non-trivially-copyable payload WITH a user codec: must pass the gate.
-// (Specializations must be declared in the Codec template's namespace.)
-} // namespace
-
-namespace ihrs::core {
-template <>
-struct Codec<TextPayload> {
-  static std::size_t encoded_size(const TextPayload& p) { return 4 + p.text.size(); }
-  static void encode(const TextPayload& p, std::byte* out) {
-    const auto size = static_cast<std::uint32_t>(p.text.size());
-    std::memcpy(out, &size, sizeof(size));
-    std::memcpy(out + 4, p.text.data(), p.text.size());
-  }
-  static TextPayload decode(const std::byte* in) {
-    std::uint32_t size = 0;
-    std::memcpy(&size, in, sizeof(size));
-    TextPayload p;
-    p.text.resize(size);
-    std::memcpy(p.text.data(), in + 4, size);
-    return p;
-  }
-};
-} // namespace ihrs::core
-
-namespace {
-
 } // namespace
 
 TEST(TypeSupportTest, HashIsStablePerTypeAndDistinctAcrossTypes) {
@@ -61,11 +34,18 @@ TEST(TypeSupportTest, HashIsStablePerTypeAndDistinctAcrossTypes) {
   SUCCEED();
 }
 
-TEST(TypeSupportTest, WireCompatibilityGate) {
-  static_assert(is_wire_compatible_v<ImuSample>, "trivially copyable -> auto codec");
-  static_assert(!is_wire_compatible_v<std::string>, "std::string without codec -> rejected");
-  static_assert(is_wire_compatible_v<TextPayload>, "user Codec specialization -> accepted");
-  SUCCEED();
+TEST(TypedTest, StringPayloadRoundTripsInProcess) {
+  // In-process topics copy the value: any copyable type works, no codec needed.
+  Context ctx;
+  auto node = ctx.create_node("strings");
+  std::string last;
+  auto sub = node.create_subscriber<std::string>("/s", [&](const std::string& v) { last = v; });
+  auto pub = node.create_publisher<std::string>("/s");
+
+  pub->publish("hello");
+  ctx.broker().spin_once();
+
+  EXPECT_EQ(last, "hello");
 }
 
 TEST(TypedTest, RoundTripThroughExecutor) {
@@ -113,7 +93,7 @@ TEST(TypedTest, MultipleSubscribersAllReceive) {
   EXPECT_EQ(b.load(), 1);
 }
 
-TEST(TypedTest, NonTrivialPayloadWithCodecRoundTripsInProcess) {
+TEST(TypedTest, NonTrivialStructRoundTripsInProcess) {
   Context ctx;
   auto node = ctx.create_node("text");
   std::atomic<int> received{0};

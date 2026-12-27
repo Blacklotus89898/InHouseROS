@@ -11,7 +11,7 @@ change a decision, write a new ADR and mark the old one superseded.
 | [0003](0003-shm-segment-attach-protocol.md) | RAII `ShmSegment` with a bounded attach protocol | Accepted |
 | [0004](0004-context-owns-the-broker.md) | Let a `Context` own the broker, with a global default | Accepted |
 | [0005](0005-queue-on-publish-dispatch-on-one-thread.md) | Queue on publish, dispatch on one thread, drop the oldest when full | Accepted |
-| [0006](0006-trivially-copyable-or-codec.md) | Require payloads to be trivially copyable or to have a `Codec<T>` | Accepted |
+| [0006](0006-trivially-copyable-or-codec.md) | Require payloads to be trivially copyable or to have a `Codec<T>` | Superseded by 0030 |
 | [0007](0007-bind-each-topic-to-one-type.md) | Bind each topic to one payload type by hash | Accepted |
 | [0008](0008-robust-shared-mutexes.md) | Guard shared memory with robust process-shared mutexes | Superseded by 0015 |
 | [0009](0009-optional-dependencies-compile-out.md) | Keep dependencies optional and compile them out when missing | Accepted |
@@ -35,6 +35,7 @@ change a decision, write a new ADR and mark the old one superseded.
 | [0027](0027-heartbeats-in-ring-headers.md) | Put the publisher's heartbeat in its ring's header | Accepted |
 | [0028](0028-launch-files.md) | Start a robot's programs from a launch file with `ihrs launch` | Accepted |
 | [0029](0029-logging.md) | Log through `ihrs::core::log`, one line per message on stderr | Accepted |
+| [0030](0030-copyable-payloads.md) | Let in-process topics carry any copyable type, and drop `Codec<T>` | Accepted |
 
 ADRs 0004–0009 record decisions made in September 2026 and were written down
 later, so their dates are older than 0001–0003.
