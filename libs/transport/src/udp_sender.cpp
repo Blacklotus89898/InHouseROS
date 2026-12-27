@@ -8,11 +8,11 @@
 
 namespace ihrs::transport {
 
-UDPSender::~UDPSender() {
+UdpSender::~UdpSender() {
     close();
 }
 
-bool UDPSender::connect(const std::string& ip, int port) {
+bool UdpSender::connect(const std::string& ip, int port) {
     close(); // reconnecting must not leak the previous socket
     std::memset(&addr_, 0, sizeof(addr_));
     addr_.sin_family = AF_INET;
@@ -30,7 +30,7 @@ bool UDPSender::connect(const std::string& ip, int port) {
     return true;
 }
 
-bool UDPSender::send(std::span<const std::byte> data) {
+bool UdpSender::send(std::span<const std::byte> data) {
     if (sock_ < 0) {
         return false;
     }
@@ -43,7 +43,7 @@ bool UDPSender::send(std::span<const std::byte> data) {
     return true;
 }
 
-void UDPSender::close() {
+void UdpSender::close() {
     if (sock_ >= 0) {
         ::close(sock_);
         sock_ = -1;

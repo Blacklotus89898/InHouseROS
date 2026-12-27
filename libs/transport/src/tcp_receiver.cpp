@@ -10,7 +10,7 @@
 
 namespace ihrs::transport {
 
-TCPReceiver::TCPReceiver(int port, Callback callback)
+TcpReceiver::TcpReceiver(int port, Callback callback)
     : port_(port), callback_(std::move(callback)) {
     const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) {
@@ -41,12 +41,12 @@ TCPReceiver::TCPReceiver(int port, Callback callback)
     port_ = ntohs(addr_.sin_port); // the port the OS chose, when asked for 0
 }
 
-TCPReceiver::~TCPReceiver() {
+TcpReceiver::~TcpReceiver() {
     stop();
     close();
 }
 
-void TCPReceiver::run() {
+void TcpReceiver::run() {
     core::log::debug("tcp receiver: waiting for a connection on port %u",
                      static_cast<unsigned>(port_));
 
@@ -68,19 +68,19 @@ void TCPReceiver::run() {
     }
     core::log::info("tcp receiver: client connected on port %u", static_cast<unsigned>(port_));
 
-    std::vector<char> buffer(64 * 1024);
+    std::vector<std::byte> buffer(64 * 1024);
     while (running_.load(std::memory_order_relaxed)) {
         const ssize_t n = recv(client, buffer.data(), buffer.size(), 0);
         if (n <= 0) {
             break; // peer closed or stop() shut the socket down
         }
-        callback_(std::string(buffer.data(), static_cast<std::size_t>(n))); // binary-safe
+        callback_(std::span(buffer.data(), static_cast<std::size_t>(n)));
     }
 
     core::log::info("tcp receiver: client disconnected from port %u", static_cast<unsigned>(port_));
 }
 
-void TCPReceiver::stop() {
+void TcpReceiver::stop() {
     running_.store(false);
     if (const int fd = listen_sock_.load(); fd >= 0) {
         ::shutdown(fd, SHUT_RDWR);
@@ -90,7 +90,7 @@ void TCPReceiver::stop() {
     }
 }
 
-void TCPReceiver::close() {
+void TcpReceiver::close() {
     if (const int fd = client_sock_.exchange(-1); fd >= 0) {
         ::close(fd);
     }

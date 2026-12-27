@@ -10,11 +10,11 @@
 
 namespace ihrs::transport {
 
-TCPSender::~TCPSender() {
+TcpSender::~TcpSender() {
     close();
 }
 
-bool TCPSender::connect(const std::string& ip, int port) {
+bool TcpSender::connect(const std::string& ip, int port) {
     close(); // reconnecting must not leak the previous socket
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
@@ -38,7 +38,7 @@ bool TCPSender::connect(const std::string& ip, int port) {
     return true;
 }
 
-bool TCPSender::send(std::span<const std::byte> data) {
+bool TcpSender::send(std::span<const std::byte> data) {
     if (sock_ < 0) {
         return false;
     }
@@ -60,13 +60,13 @@ bool TCPSender::send(std::span<const std::byte> data) {
     return true;
 }
 
-bool TCPSender::send_framed(std::span<const std::byte> data) {
+bool TcpSender::send_framed(std::span<const std::byte> data) {
     frame_scratch_.clear();
     framing::write_frame(frame_scratch_, data);
     return send(std::span<const std::byte>(frame_scratch_));
 }
 
-void TCPSender::close() {
+void TcpSender::close() {
     if (sock_ >= 0) {
         ::close(sock_);
         sock_ = -1;

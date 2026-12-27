@@ -7,10 +7,10 @@ exist only as demos. Setup: [optional transports](../../docs/guides/optional-tra
 ```mermaid
 flowchart TD
     APP["application"] --> I["PacketSender\n(interface)"]
-    I --> TCP["TCPSender\nreliable, ordered byte stream"]
-    I --> UDP["UDPSender\nconnectionless datagrams"]
-    APP2["application"] --> R1["TCPReceiver\nrun()/stop()"]
-    APP2 --> R2["UDPReceiver\nrun()/stop()"]
+    I --> TCP["TcpSender\nreliable, ordered byte stream"]
+    I --> UDP["UdpSender\nconnectionless datagrams"]
+    APP2["application"] --> R1["TcpReceiver\nrun()/stop()"]
+    APP2 --> R2["UdpReceiver\nrun()/stop()"]
 ```
 
 ## Interface contract
@@ -28,6 +28,8 @@ Receivers (inbound):
 - `stop()` (from any other thread) unblocks `accept()`/`recv()`/`recvfrom()`
   via `shutdown()`, so `run()` returns promptly. This is what makes the
   receivers unit-testable.
+- The callback gets the bytes as `std::span<const std::byte>`, valid only during the call;
+  a UDP callback may get an empty one (an empty datagram).
 - TCP delivers a **byte stream**: one `send()` may arrive as several
   callbacks and vice versa — frame your protocol above this layer. UDP
   preserves datagram boundaries but may drop or reorder.
@@ -41,7 +43,7 @@ To forward a topic, use [`ihrs::bridge`](../bridge/README.md) instead.
 #include <ihrs/transport/udp_sender.hpp>
 
 int main() {
-    ihrs::transport::UDPSender udp;
+    ihrs::transport::UdpSender udp;
     udp.connect("192.168.1.20", 9870);
 
     ihrs::ipc::ShmRingSubscriber<Imu> sub("/imu");

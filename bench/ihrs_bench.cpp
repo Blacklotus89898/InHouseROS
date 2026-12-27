@@ -101,7 +101,7 @@ struct Udp {
     }
 
     static void subscribe(const std::string&, int, Recorder& rec, auto ready) {
-        ihrs::transport::UDPReceiver receiver(kUdpPort, [&](const std::string& data) {
+        ihrs::transport::UdpReceiver receiver(kUdpPort, [&](std::span<const std::byte> data) {
             std::array<std::uint64_t, 2> head{};
             std::memcpy(head.data(), data.data(), sizeof(head));
             rec.add(head[0], head[1]);
@@ -115,7 +115,7 @@ struct Udp {
         worker.join();
     }
 
-    ihrs::transport::UDPSender sender;
+    ihrs::transport::UdpSender sender;
 };
 
 /// The whole path between two nodes: topic, executor, ring, executor, topic.

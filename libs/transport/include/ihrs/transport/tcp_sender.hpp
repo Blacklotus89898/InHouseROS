@@ -13,13 +13,13 @@ namespace ihrs::transport {
 
 /// PacketSender over a TCP stream. One sender talks to one endpoint;
 /// connect() opens the socket, send() writes the full payload.
-class TCPSender : public PacketSender {
+class TcpSender : public PacketSender {
 public:
-    TCPSender() = default;
-    ~TCPSender() override;
+    TcpSender() = default;
+    ~TcpSender() override;
 
-    TCPSender(const TCPSender&) = delete;
-    TCPSender& operator=(const TCPSender&) = delete;
+    TcpSender(const TcpSender&) = delete;
+    TcpSender& operator=(const TcpSender&) = delete;
 
     bool connect(const std::string& ip, int port) override;
     bool send(std::span<const std::byte> data) override;
