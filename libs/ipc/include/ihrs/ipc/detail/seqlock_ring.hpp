@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ihrs/ipc/start.hpp"
 #include "ihrs/ipc/type_tag.hpp"
 
 #include <array>
@@ -20,16 +21,6 @@
 /// The writer never waits: it overwrites the oldest slot. Readers never write
 /// to the ring; each keeps its own position and detects overwritten slots.
 /// Protocol and correctness argument: docs/design/shm-ring-buffer.md.
-namespace ihrs::ipc {
-
-/// The first sample a new subscriber gets.
-enum class Start {
-    Next,   // the first one published after it attached
-    Latest, // the newest one already there, if any: for maps, goals, settings
-};
-
-} // namespace ihrs::ipc
-
 namespace ihrs::ipc::detail {
 
 inline constexpr std::size_t kCacheLine = 64;
