@@ -315,23 +315,23 @@ classDiagram
         +close() void
     }
 
-    class TCPSender
-    class UDPSender
+    class TcpSender
+    class UdpSender
 
-    class TCPReceiver {
+    class TcpReceiver {
         +run() void
         +stop() void
         +port() int
     }
 
-    class UDPReceiver {
+    class UdpReceiver {
         +run() void
         +stop() void
         +port() int
     }
 
-    PacketSender <|.. TCPSender
-    PacketSender <|.. UDPSender
+    PacketSender <|.. TcpSender
+    PacketSender <|.. UdpSender
 ```
 
 Reliability model: TCP is byte-oriented (segments may be coalesced or split —
@@ -406,7 +406,7 @@ written or a sink runs.
 | `core::Broker` | any publisher thread, one spinning thread | one mutex; callbacks never run concurrently |
 | `core::Executor` | caller of `spin()` blocks; `stop()` from anywhere | atomic flag + the broker's futex word |
 | `ipc::ShmRing*<T>` | caller's thread; one per endpoint | lock-free; futex to sleep |
-| `transport::TCP/UDPReceiver` | dedicated `run()` thread | atomic flag; `shutdown()` unblocks syscalls |
+| `transport::TCP/UdpReceiver` | dedicated `run()` thread | atomic flag; `shutdown()` unblocks syscalls |
 
 ## 8. Build and test infrastructure
 

@@ -110,7 +110,7 @@ TEST(UdpBridgeTest, SourceDropsDatagramsOfAnotherType) {
 
     Spinner spinner(ctx);
     node.create_publisher<NotSample>("/out")->publish(NotSample{1.0, 2});
-    transport::UDPSender raw;
+    transport::UdpSender raw;
     ASSERT_TRUE(raw.connect("127.0.0.1", source.port()));
     const Sample bare{2.5, 1};
     (void)raw.send(std::as_bytes(std::span(&bare, 1)));

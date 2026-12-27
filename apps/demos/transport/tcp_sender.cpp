@@ -13,7 +13,7 @@ int main() {
     using ihrs::ipc::Recv;
     try {
         ihrs::ipc::ShmRingSubscriber<Text64> sub("/my_shm");
-        ihrs::transport::TCPSender tcp;
+        ihrs::transport::TcpSender tcp;
         if (!tcp.connect("127.0.0.1", 9001)) {
             std::cerr << "TCP connection failed\n";
             return 1;

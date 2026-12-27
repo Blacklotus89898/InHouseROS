@@ -54,12 +54,12 @@ class UdpTopicSink final {
     static_assert(std::is_trivially_copyable_v<T>,
                   "ihrs::bridge: UDP bridge v1 supports trivially copyable payloads only");
     static_assert(sizeof(detail::PacketHeader) + sizeof(T) <=
-                      transport::UDPReceiver::kMaxDatagramSize,
+                      transport::UdpReceiver::kMaxDatagramSize,
                   "ihrs::bridge: payload does not fit in one UDP datagram");
 
 public:
     UdpTopicSink(core::NodeHandle node, std::string topic, const std::string& ip, int port) {
-        sender_ = std::make_unique<transport::UDPSender>();
+        sender_ = std::make_unique<transport::UdpSender>();
         if (!sender_->connect(ip, port)) {
             throw std::runtime_error("UdpTopicSink: cannot reach " + ip + ":" +
                                      std::to_string(port));
@@ -82,7 +82,7 @@ private:
     }
 
     std::uint64_t hash_ = detail::tag_hash(ipc::type_tag<T>());
-    std::unique_ptr<transport::UDPSender> sender_;
+    std::unique_ptr<transport::UdpSender> sender_;
     std::shared_ptr<core::Sub<T>> sub_;
     std::vector<std::byte> encoded_;
 };
@@ -99,7 +99,7 @@ class UdpTopicSource final {
 public:
     UdpTopicSource(core::NodeHandle node, std::string topic, int port)
         : pub_(node.create_publisher<T>(topic)), topic_(std::move(topic)) {
-        receiver_ = std::make_unique<transport::UDPReceiver>(
+        receiver_ = std::make_unique<transport::UdpReceiver>(
             port, [this](const std::string& chunk) { feed(chunk); });
         worker_ = std::thread([this] { receiver_->run(); });
     }
@@ -145,7 +145,7 @@ private:
     std::string topic_;
     std::uint64_t hash_ = detail::tag_hash(ipc::type_tag<T>());
     std::atomic<std::uint64_t> rejected_{0};
-    std::unique_ptr<transport::UDPReceiver> receiver_;
+    std::unique_ptr<transport::UdpReceiver> receiver_;
     std::thread worker_;
 };
 

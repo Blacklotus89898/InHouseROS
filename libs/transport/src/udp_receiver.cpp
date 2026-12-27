@@ -10,7 +10,7 @@
 
 namespace ihrs::transport {
 
-UDPReceiver::UDPReceiver(int port, Callback callback)
+UdpReceiver::UdpReceiver(int port, Callback callback)
     : sock_(-1), port_(port), callback_(std::move(callback)) {
     sock_ = socket(AF_INET, SOCK_DGRAM, 0);
     if (sock_ < 0) {
@@ -37,7 +37,7 @@ UDPReceiver::UDPReceiver(int port, Callback callback)
     port_ = ntohs(addr_.sin_port); // the port the OS chose, when asked for 0
 }
 
-UDPReceiver::~UDPReceiver() {
+UdpReceiver::~UdpReceiver() {
     stop();
     if (sock_ >= 0) {
         ::close(sock_);
@@ -45,7 +45,7 @@ UDPReceiver::~UDPReceiver() {
     }
 }
 
-void UDPReceiver::run() {
+void UdpReceiver::run() {
     // Largest possible UDP payload: anything smaller silently truncates.
     std::vector<char> buffer(kMaxDatagramSize);
     sockaddr_in sender_addr{};
@@ -65,7 +65,7 @@ void UDPReceiver::run() {
     }
 }
 
-void UDPReceiver::stop() {
+void UdpReceiver::stop() {
     running_.store(false, std::memory_order_relaxed);
     if (sock_ >= 0) {
         ::shutdown(sock_, SHUT_RDWR);

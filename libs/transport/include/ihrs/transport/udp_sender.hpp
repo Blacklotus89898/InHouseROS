@@ -12,13 +12,13 @@ namespace ihrs::transport {
 
 /// PacketSender over UDP datagrams. connect() only records the
 /// destination address; send() emits one datagram per call.
-class UDPSender : public PacketSender {
+class UdpSender : public PacketSender {
 public:
-    UDPSender() = default;
-    ~UDPSender() override;
+    UdpSender() = default;
+    ~UdpSender() override;
 
-    UDPSender(const UDPSender&) = delete;
-    UDPSender& operator=(const UDPSender&) = delete;
+    UdpSender(const UdpSender&) = delete;
+    UdpSender& operator=(const UdpSender&) = delete;
 
     bool connect(const std::string& ip, int port) override;
     bool send(std::span<const std::byte> data) override;

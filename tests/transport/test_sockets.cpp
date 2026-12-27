@@ -40,10 +40,10 @@ TEST(TcpTransportTest, LoopbackDelivery) {
   std::promise<std::string> got;
   auto received = got.get_future();
 
-  TCPReceiver receiver(kAnyPort, [&](const std::string& s) { got.set_value(s); });
+  TcpReceiver receiver(kAnyPort, [&](const std::string& s) { got.set_value(s); });
   std::thread rx([&] { receiver.run(); });
 
-  TCPSender sender;
+  TcpSender sender;
   ASSERT_TRUE(sender.connect("127.0.0.1", receiver.port()));
   ASSERT_TRUE(sender.send("hello-tcp"));
 
@@ -60,10 +60,10 @@ TEST(UdpTransportTest, LoopbackDelivery) {
   std::promise<std::string> got;
   auto received = got.get_future();
 
-  UDPReceiver receiver(kAnyPort, [&](const std::string& s) { got.set_value(s); });
+  UdpReceiver receiver(kAnyPort, [&](const std::string& s) { got.set_value(s); });
   std::thread rx([&] { receiver.run(); });
 
-  UDPSender sender;
+  UdpSender sender;
   ASSERT_TRUE(sender.connect("127.0.0.1", receiver.port()));
   ASSERT_TRUE(sender.send("hello-udp"));
 
@@ -77,7 +77,7 @@ TEST(UdpTransportTest, LoopbackDelivery) {
 }
 
 TEST(UdpTransportTest, StopUnblocksRunPromptly) {
-  UDPReceiver receiver(kAnyPort, [](const std::string&) {});
+  UdpReceiver receiver(kAnyPort, [](const std::string&) {});
 
   std::thread rx([&] { receiver.run(); });
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -94,12 +94,12 @@ TEST(UdpTransportTest, BinaryPayloadSurvivesLoopback) {
   std::promise<std::string> got;
   auto received = got.get_future();
 
-  UDPReceiver receiver(kAnyPort, [&](const std::string& s) { got.set_value(s); });
+  UdpReceiver receiver(kAnyPort, [&](const std::string& s) { got.set_value(s); });
   std::thread rx([&] { receiver.run(); });
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
   const std::string binary{char(0x00), char(0x01), char(0xFF), char(0x00), char(0x7F)};
-  UDPSender sender;
+  UdpSender sender;
   ASSERT_TRUE(sender.connect("127.0.0.1", receiver.port()));
   ASSERT_TRUE(sender.send(std::span(
       reinterpret_cast<const std::byte*>(binary.data()), binary.size())));
@@ -121,7 +121,7 @@ TEST(TcpTransportTest, FramedRoundTripOverByteStream) {
   std::vector<std::string> frames_scratch;
 
   ihrs::transport::framing::FrameExtractor extractor;
-  TCPReceiver receiver(kAnyPort, [&](const std::string& chunk) {
+  TcpReceiver receiver(kAnyPort, [&](const std::string& chunk) {
     extractor.feed(std::span(reinterpret_cast<const std::byte*>(chunk.data()), chunk.size()),
                    [&](std::span<const std::byte> frame) {
                      frames_scratch.push_back(
@@ -133,7 +133,7 @@ TEST(TcpTransportTest, FramedRoundTripOverByteStream) {
   });
   std::thread rx([&] { receiver.run(); });
 
-  TCPSender sender;
+  TcpSender sender;
   ASSERT_TRUE(sender.connect("127.0.0.1", receiver.port()));
 
   const std::string msg1{"frame-one"};
@@ -174,9 +174,9 @@ std::size_t open_fd_count() {
 // Regression: writing to a peer that went away must fail with an error,
 // not kill the whole process with SIGPIPE.
 TEST(TcpTransportTest, SendToClosedPeerFailsWithoutSigpipe) {
-  TCPSender sender;
+  TcpSender sender;
   {
-    TCPReceiver receiver(kAnyPort, [](const std::string&) {});
+    TcpReceiver receiver(kAnyPort, [](const std::string&) {});
     std::thread rx([&] { receiver.run(); });
     ASSERT_TRUE(sender.connect("127.0.0.1", receiver.port()));
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -207,7 +207,7 @@ TEST(TcpTransportTest, RepeatedConnectDoesNotLeakSockets) {
   ASSERT_EQ(::getsockname(holder, reinterpret_cast<sockaddr*>(&addr), &len), 0);
   const int port = ntohs(addr.sin_port);
 
-  TCPSender sender;
+  TcpSender sender;
   const std::size_t before = open_fd_count();
   for (int i = 0; i < 20; ++i) {
     EXPECT_FALSE(sender.connect("127.0.0.1", port)); // nobody listening
@@ -218,8 +218,8 @@ TEST(TcpTransportTest, RepeatedConnectDoesNotLeakSockets) {
 
 // Asked for port 0, a receiver binds a free port chosen by the OS and reports it.
 TEST(TransportTest, ReceiversOnPortZeroReportTheChosenPort) {
-  const TCPReceiver tcp(kAnyPort, [](const std::string&) {});
-  const UDPReceiver udp(kAnyPort, [](const std::string&) {});
+  const TcpReceiver tcp(kAnyPort, [](const std::string&) {});
+  const UdpReceiver udp(kAnyPort, [](const std::string&) {});
   EXPECT_GT(tcp.port(), 0);
   EXPECT_GT(udp.port(), 0);
 }
@@ -227,10 +227,10 @@ TEST(TransportTest, ReceiversOnPortZeroReportTheChosenPort) {
 // Regression: an unparsable address must be rejected, not silently turned
 // into 0.0.0.0 (which Linux routes to localhost).
 TEST(TcpTransportTest, ConnectRejectsInvalidAddress) {
-  TCPReceiver receiver(kAnyPort, [](const std::string&) {});
+  TcpReceiver receiver(kAnyPort, [](const std::string&) {});
   std::thread rx([&] { receiver.run(); });
 
-  TCPSender sender;
+  TcpSender sender;
   EXPECT_FALSE(sender.connect("not-an-ip", 9));
 
   receiver.stop();
@@ -242,13 +242,13 @@ TEST(UdpTransportTest, LargeDatagramArrivesIntact) {
   std::promise<std::string> got;
   auto received = got.get_future();
 
-  UDPReceiver receiver(kAnyPort, [&](const std::string& s) { got.set_value(s); });
+  UdpReceiver receiver(kAnyPort, [&](const std::string& s) { got.set_value(s); });
   std::thread rx([&] { receiver.run(); });
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
   std::string big(8000, 'x');
   big[4000] = '\0';
-  UDPSender sender;
+  UdpSender sender;
   ASSERT_TRUE(sender.connect("127.0.0.1", receiver.port()));
   ASSERT_TRUE(sender.send(std::span(reinterpret_cast<const std::byte*>(big.data()), big.size())));
 
@@ -261,8 +261,8 @@ TEST(UdpTransportTest, LargeDatagramArrivesIntact) {
   rx.join();
 }
 
-// UDPSender must reject unparsable addresses too.
+// UdpSender must reject unparsable addresses too.
 TEST(UdpTransportTest, ConnectRejectsInvalidAddress) {
-  UDPSender sender;
+  UdpSender sender;
   EXPECT_FALSE(sender.connect("not-an-ip", 9));
 }

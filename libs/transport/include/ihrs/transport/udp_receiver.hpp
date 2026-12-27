@@ -13,7 +13,7 @@ namespace ihrs::transport {
 ///
 /// run() blocks on recvfrom() until stop() is called from another thread
 /// (which unblocks the socket) — suitable for a dedicated receive thread.
-class UDPReceiver {
+class UdpReceiver {
 public:
     /// Maximum UDP payload over IPv4 (65535 - 8 UDP - 20 IP header bytes).
     static constexpr std::size_t kMaxDatagramSize = 65507;
@@ -22,13 +22,13 @@ public:
 
     /// Binds to `port` on all interfaces; port 0 lets the OS pick a free one (see port()).
     /// Throws std::runtime_error on socket/bind failure.
-    UDPReceiver(int port, Callback callback);
+    UdpReceiver(int port, Callback callback);
 
     /// Closes the socket (safe to call repeatedly).
-    ~UDPReceiver();
+    ~UdpReceiver();
 
-    UDPReceiver(const UDPReceiver&) = delete;
-    UDPReceiver& operator=(const UDPReceiver&) = delete;
+    UdpReceiver(const UdpReceiver&) = delete;
+    UdpReceiver& operator=(const UdpReceiver&) = delete;
 
     /// Blocking receive loop. Returns after stop() is invoked.
     void run();

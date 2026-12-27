@@ -15,19 +15,19 @@ namespace ihrs::transport {
 /// must be called from a dedicated thread; stop() (from any thread)
 /// unblocks accept()/recv() and makes run() return promptly. Join the
 /// run() thread before destroying the receiver.
-class TCPReceiver {
+class TcpReceiver {
 public:
     using Callback = std::function<void(const std::string&)>;
 
     /// Binds and listens on `port` on all interfaces; port 0 lets the OS pick a free one (see
     /// port()). Throws std::runtime_error on socket/bind/listen failure.
-    explicit TCPReceiver(int port, Callback callback);
+    explicit TcpReceiver(int port, Callback callback);
 
     /// Closes all sockets (safe to call repeatedly).
-    ~TCPReceiver();
+    ~TcpReceiver();
 
-    TCPReceiver(const TCPReceiver&) = delete;
-    TCPReceiver& operator=(const TCPReceiver&) = delete;
+    TcpReceiver(const TcpReceiver&) = delete;
+    TcpReceiver& operator=(const TcpReceiver&) = delete;
 
     /// Blocking accept + receive loop. Returns after the client
     /// disconnects or stop() is invoked.

@@ -14,7 +14,7 @@ int main() {
 
     // TCP is a stream: a callback may bring part of a message, or several.
     std::string buffer;
-    ihrs::transport::TCPReceiver receiver(9001, [&](const std::string& bytes) {
+    ihrs::transport::TcpReceiver receiver(9001, [&](const std::string& bytes) {
         buffer += bytes;
         while (buffer.size() >= sizeof(Text64)) {
             Text64 msg;
