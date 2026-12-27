@@ -126,7 +126,7 @@ TEST(UdpBridgeTest, SourceDropsDatagramsOfAnotherType) {
     core::log::set_sink({});
     const std::lock_guard lock(logged_mutex);
     ASSERT_EQ(logged.size(), 1U); // once, not for every datagram
-    EXPECT_EQ(logged[0].first, core::log::Level::warn);
+    EXPECT_EQ(logged[0].first, core::log::Level::Warn);
     EXPECT_NE(logged[0].second.find("/in"), std::string::npos) << logged[0].second;
     EXPECT_NE(logged[0].second.find("dropping UDP datagrams"), std::string::npos);
 }

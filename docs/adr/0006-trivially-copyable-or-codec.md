@@ -1,6 +1,6 @@
 # 0006. Require payloads to be trivially copyable or to have a `Codec<T>`
 
-- Status: Accepted
+- Status: Superseded by 0030
 - Date: 2026-09-14 (recorded 2026-12-16)
 
 ## Context

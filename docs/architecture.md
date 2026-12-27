@@ -200,8 +200,9 @@ a callback or a signal handler.
 The typed layer is a thin wrapper over the broker: `Pub<T>::publish(const T&)`
 wraps the payload in a type-tagged `TypedMessage<T>` and enqueues through the
 same broker path; `Sub<T>` unwraps and forwards `const T&` to user code.
-Payload types must be trivially copyable (auto memcpy codec) or provide a
-`Codec<T>` specialization — enforced at compile time. Each topic binds one
+In-process payloads are copied, so any copyable type works, `std::string`
+included ([ADR 0030](adr/0030-copyable-payloads.md)); rings and the UDP bridge
+need trivially copyable types, checked at compile time. Each topic binds one
 payload type hash in the broker; conflicts throw `TypeMismatchError`.
 
 `ihrs::bridge` composes the messaging libraries into ready-made forwarding

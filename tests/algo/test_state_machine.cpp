@@ -26,7 +26,7 @@ public:
     }
     ~Collect() {
         core::log::set_sink({});
-        core::log::set_level(core::log::Level::info);
+        core::log::set_level(core::log::Level::Info);
     }
     std::vector<std::pair<core::log::Level, std::string>> got;
 };
@@ -38,7 +38,7 @@ TEST(StateMachine, UnknownStateIsAnError) {
     algo::decision::StateMachine fsm;
     fsm.changeState("nope");
     ASSERT_EQ(c.got.size(), 1U);
-    EXPECT_EQ(c.got[0].first, core::log::Level::error);
+    EXPECT_EQ(c.got[0].first, core::log::Level::Error);
     EXPECT_NE(c.got[0].second.find("nope"), std::string::npos) << c.got[0].second;
     EXPECT_EQ(fsm.getCurrentStateName(), "");
 }
@@ -49,9 +49,9 @@ TEST(StateMachine, EnteringIsDebug) {
     fsm.addState("idle", std::make_shared<Idle>());
     fsm.changeState("idle");
     EXPECT_TRUE(c.got.empty());
-    core::log::set_level(core::log::Level::debug);
+    core::log::set_level(core::log::Level::Debug);
     fsm.changeState("idle");
     ASSERT_EQ(c.got.size(), 1U);
-    EXPECT_EQ(c.got[0].first, core::log::Level::debug);
+    EXPECT_EQ(c.got[0].first, core::log::Level::Debug);
     EXPECT_NE(c.got[0].second.find("entering idle"), std::string::npos) << c.got[0].second;
 }

@@ -22,13 +22,13 @@ TEST(ContextTest, LocalContextIsIsolatedFromGlobal) {
 
   local_node.create_publisher<int>("/iso")->publish(1);
   local.broker().spin_once();
-  Broker::instance().spin_once();
+  Context::global().broker().spin_once();
   EXPECT_EQ(local_calls, 1);
   EXPECT_EQ(global_calls, 0);
 
   global_node.create_publisher<int>("/iso")->publish(1);
   local.broker().spin_once();
-  Broker::instance().spin_once();
+  Context::global().broker().spin_once();
   EXPECT_EQ(local_calls, 1);
   EXPECT_EQ(global_calls, 1);
 }

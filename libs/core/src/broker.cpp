@@ -8,10 +8,6 @@
 
 namespace ihrs::core {
 
-Broker& Broker::instance() {
-    return Context::global().broker();
-}
-
 /// Sleeps on one source and wakes the executor when it changes.
 class Broker::Relay {
 public:

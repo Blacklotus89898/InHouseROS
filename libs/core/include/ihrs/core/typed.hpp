@@ -1,5 +1,6 @@
 #pragma once
 
+#include <concepts>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -48,9 +49,8 @@ public:
 /// Movable; not copyable.
 template <typename T>
 class Pub final {
-    static_assert(is_wire_compatible_v<T>,
-                  "ihrs::core: payload type must be trivially copyable or provide a "
-                  "Codec<T> specialization (see ihrs/core/type_support.hpp)");
+    static_assert(std::copy_constructible<T>,
+                  "ihrs::core: in-process payloads are copied, so they must be copyable");
 
 public:
     Pub(std::string topic, const QoS& qos, Broker& broker)
@@ -111,9 +111,8 @@ private:
 /// ignored.
 template <typename T>
 class Sub final {
-    static_assert(is_wire_compatible_v<T>,
-                  "ihrs::core: payload type must be trivially copyable or provide a "
-                  "Codec<T> specialization (see ihrs/core/type_support.hpp)");
+    static_assert(std::copy_constructible<T>,
+                  "ihrs::core: in-process payloads are copied, so they must be copyable");
 
 public:
     using Callback = std::function<void(const T&)>;

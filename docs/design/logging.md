@@ -65,7 +65,7 @@ it with `ihrs::core::log::set_name`.
 
 ### The API (`include/ihrs/core/log.hpp`)
 
-- `enum class Level { debug, info, warn, error, off };`
+- `enum class Level { Debug, Info, Warn, Error, Off };`
 - `void debug(const char* format, ...)`, `info`, `warn`, `error`: printf-style, checked by
   the compiler (`__attribute__((format(printf, 1, 2)))`). `std::format` needs GCC 13, and the
   floor is GCC 11.

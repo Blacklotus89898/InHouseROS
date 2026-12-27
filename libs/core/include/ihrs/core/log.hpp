@@ -14,7 +14,7 @@
 /// write(2) call, and no lock is held while writing or while a sink runs.
 namespace ihrs::core::log {
 
-enum class Level { debug, info, warn, error, off };
+enum class Level { Debug, Info, Warn, Error, Off };
 
 /// One message, as a sink gets it. The views last only for the call.
 struct Record {

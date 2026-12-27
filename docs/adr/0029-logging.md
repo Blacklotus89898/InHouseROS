@@ -33,3 +33,6 @@ Library lines are uniform and can be quieted. Programs still print their own out
 the demo's decision panel) as before. `ihrs::algo` now links `ihrs::core`; the strict warnings
 that `ihrs::core` passes on are skipped for targets that set `IHRS_RELAXED_WARNINGS`. Wall-clock
 time, not simulated time: the libraries do not know about `/clock`.
+
+Before 1.0 the level values were renamed `Debug`, `Info`, `Warn`, `Error`, `Off`, like every other
+enum ([design](../design/v1-api.md)); `IHRS_LOG` still takes the lowercase words.

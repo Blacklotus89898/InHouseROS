@@ -29,7 +29,7 @@ public:
     }
     ~Collect() {
         log::set_sink({});
-        log::set_level(log::Level::info);
+        log::set_level(log::Level::Info);
     }
     std::vector<Got> got;
 };
@@ -65,11 +65,11 @@ const std::string kTime = R"(\d\d:\d\d:\d\d\.\d{3})";
 } // namespace
 
 TEST(Log, ParsesLevels) {
-    EXPECT_EQ(log::parse_level("debug"), log::Level::debug);
-    EXPECT_EQ(log::parse_level("info"), log::Level::info);
-    EXPECT_EQ(log::parse_level("warn"), log::Level::warn);
-    EXPECT_EQ(log::parse_level("error"), log::Level::error);
-    EXPECT_EQ(log::parse_level("off"), log::Level::off);
+    EXPECT_EQ(log::parse_level("debug"), log::Level::Debug);
+    EXPECT_EQ(log::parse_level("info"), log::Level::Info);
+    EXPECT_EQ(log::parse_level("warn"), log::Level::Warn);
+    EXPECT_EQ(log::parse_level("error"), log::Level::Error);
+    EXPECT_EQ(log::parse_level("off"), log::Level::Off);
     EXPECT_FALSE(log::parse_level("loud").has_value());
     EXPECT_FALSE(log::parse_level("").has_value());
 }
@@ -85,30 +85,30 @@ TEST(Log, FormatsALine) {
     when.tm_isdst = -1;
     const auto time =
         std::chrono::system_clock::from_time_t(std::mktime(&when)) + std::chrono::milliseconds(120);
-    EXPECT_EQ(log::format_line({log::Level::info, "sim3d", time, "speed x8"}),
+    EXPECT_EQ(log::format_line({log::Level::Info, "sim3d", time, "speed x8"}),
               "[sim3d] 04:12:03.120 info  speed x8\n");
-    EXPECT_EQ(log::format_line({log::Level::error, "a", time, "b"}), "[a] 04:12:03.120 error b\n");
-    EXPECT_EQ(log::format_line({log::Level::debug, "a", time, "b"}), "[a] 04:12:03.120 debug b\n");
+    EXPECT_EQ(log::format_line({log::Level::Error, "a", time, "b"}), "[a] 04:12:03.120 error b\n");
+    EXPECT_EQ(log::format_line({log::Level::Debug, "a", time, "b"}), "[a] 04:12:03.120 debug b\n");
 }
 
 TEST(Log, SinkGetsRecordsAtOrAboveTheLevel) {
     Collect c;
-    log::set_level(log::Level::warn);
-    EXPECT_FALSE(log::enabled(log::Level::info));
-    EXPECT_TRUE(log::enabled(log::Level::warn));
+    log::set_level(log::Level::Warn);
+    EXPECT_FALSE(log::enabled(log::Level::Info));
+    EXPECT_TRUE(log::enabled(log::Level::Warn));
     log::info("dropped");
     log::warn("x=%d", 3);
     log::error("bad %s", "thing");
     ASSERT_EQ(c.got.size(), 2u);
-    EXPECT_EQ(c.got[0].level, log::Level::warn);
+    EXPECT_EQ(c.got[0].level, log::Level::Warn);
     EXPECT_EQ(c.got[0].text, "x=3");
-    EXPECT_EQ(c.got[1].level, log::Level::error);
+    EXPECT_EQ(c.got[1].level, log::Level::Error);
     EXPECT_EQ(c.got[1].text, "bad thing");
 }
 
 TEST(Log, OffDropsEverything) {
     Collect c;
-    log::set_level(log::Level::off);
+    log::set_level(log::Level::Off);
     log::error("dropped");
     EXPECT_TRUE(c.got.empty());
 }

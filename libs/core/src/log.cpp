@@ -32,7 +32,7 @@ struct State {
         name = node != nullptr && *node != '\0' ? node : program_invocation_short_name;
     }
 
-    std::atomic<Level> level{Level::info};
+    std::atomic<Level> level{Level::Info};
     std::string bad_level; // IHRS_LOG when it named no level
     std::mutex mutex;      // guards name and sink, never held while writing
     std::string name;
@@ -78,7 +78,7 @@ State& state() {
     static State& s = *new State;
     static const bool warned = [] {
         if (!s.bad_level.empty()) {
-            emit(s, Level::warn,
+            emit(s, Level::Warn,
                  "IHRS_LOG='" + s.bad_level +
                      "' is not debug, info, warn, error or off: using info");
         }
@@ -108,15 +108,15 @@ void log_v(Level level, const char* format, va_list args) {
 
 const char* level_name(Level level) {
     switch (level) {
-    case Level::debug:
+    case Level::Debug:
         return "debug";
-    case Level::info:
+    case Level::Info:
         return "info";
-    case Level::warn:
+    case Level::Warn:
         return "warn";
-    case Level::error:
+    case Level::Error:
         return "error";
-    case Level::off:
+    case Level::Off:
         break;
     }
     return "off";
@@ -127,33 +127,33 @@ const char* level_name(Level level) {
 void debug(const char* format, ...) {
     va_list args;
     va_start(args, format);
-    log_v(Level::debug, format, args);
+    log_v(Level::Debug, format, args);
     va_end(args);
 }
 
 void info(const char* format, ...) {
     va_list args;
     va_start(args, format);
-    log_v(Level::info, format, args);
+    log_v(Level::Info, format, args);
     va_end(args);
 }
 
 void warn(const char* format, ...) {
     va_list args;
     va_start(args, format);
-    log_v(Level::warn, format, args);
+    log_v(Level::Warn, format, args);
     va_end(args);
 }
 
 void error(const char* format, ...) {
     va_list args;
     va_start(args, format);
-    log_v(Level::error, format, args);
+    log_v(Level::Error, format, args);
     va_end(args);
 }
 
 bool enabled(Level level) {
-    return level != Level::off && level >= state().level.load(std::memory_order_relaxed);
+    return level != Level::Off && level >= state().level.load(std::memory_order_relaxed);
 }
 
 Level level() {
@@ -179,7 +179,7 @@ void set_sink(std::function<void(const Record&)> sink) {
 }
 
 std::optional<Level> parse_level(std::string_view text) {
-    for (Level l : {Level::debug, Level::info, Level::warn, Level::error, Level::off}) {
+    for (Level l : {Level::Debug, Level::Info, Level::Warn, Level::Error, Level::Off}) {
         if (text == level_name(l)) {
             return l;
         }
