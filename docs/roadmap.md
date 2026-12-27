@@ -53,7 +53,11 @@ The demo robot (separate repository) drives the next features; see
    text file of steps (`drive_to`, `pick`, `wait`, `return`) that `mission` works through in
    place of the route, with status, pause/resume/abort and simple recovery (skip a failed
    pick, fail on tipping or a time limit); scenarios run them. The tour mission on seeds 1–20:
-   done 20 of 20. Not yet: `scan`, `place`, backing off to replan, branches.
+   done 20 of 20. Placing came after (demo PRs #32, #33): `/carry` picks a rock and sets it
+   down at a spot, and a mission step `carry nearest to x y` uses it; on seeds 1–20 with the
+   truth, both rocks of a two-carry mission were set down in 12 of 20 worlds (the misses are
+   pickups that cannot line up, and spots blocked on drawn worlds). Not yet: `scan`, backing
+   off to replan, branches.
 4. [x] RL for one narrow job (rough-ground driving first), trained outside InHouseROS. Done in
    the demo (PRs #25–#28): a Gymnasium environment on the worlds `sim3d` exports, PPO for 15
    minutes on a laptop, the network as plain numbers run in C++ by `rl_driver` (`driver=rl`).
