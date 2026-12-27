@@ -58,9 +58,6 @@ public:
   /// Default bound on pending (not yet dispatched) tasks.
   static constexpr std::size_t kDefaultMaxPending = 1024;
 
-  /// Process-wide default broker (dependency injection point for tests).
-  static Broker& instance();
-
   Broker(const Broker&) = delete;
   Broker& operator=(const Broker&) = delete;
 

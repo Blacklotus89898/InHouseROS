@@ -26,3 +26,6 @@ endpoints can be bound to any context.
 - Tests and embedded uses get real isolation.
 - Two ways to reach a broker exist; new code should prefer a context.
 - A context must outlive every endpoint created from it.
+
+`Broker::instance()` was removed before 1.0 ([design](../design/v1-api.md)):
+`Context::global().broker()` is the one way to the default broker.

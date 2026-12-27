@@ -12,9 +12,8 @@ class NodeHandle; // typed.hpp
 ///
 /// A Context replaces global-state lookups: publishers, subscribers and
 /// executors can be bound to a specific context (dependency injection in
-/// tests, isolated buses in one process). Context::global() preserves the
-/// historical default: Broker::instance() and all default-constructed
-/// endpoints share the global context's broker.
+/// tests, isolated buses in one process). Context::global() is the process-wide
+/// default: default-constructed endpoints and executors use its broker.
 class Context {
 public:
     Context() = default;
@@ -28,7 +27,7 @@ public:
     /// Creates a named handle for the typed topic API (see typed.hpp).
     [[nodiscard]] NodeHandle create_node(std::string name);
 
-    /// Process-wide default context (the one Broker::instance() returns).
+    /// Process-wide default context.
     [[nodiscard]] static Context& global() noexcept {
         static Context g;
         return g;
