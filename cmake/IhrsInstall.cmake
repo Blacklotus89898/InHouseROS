@@ -36,9 +36,9 @@ function(ihrs_install_package)
     ${PROJECT_SOURCE_DIR}/cmake/InHouseROSConfig.cmake.in
     ${PROJECT_BINARY_DIR}/InHouseROSConfig.cmake
     INSTALL_DESTINATION ${destination})
-  # Before 1.0, a new minor version may break the API.
+  # Only a new major version may break the API (docs/adr/0031-what-1-0-keeps-stable.md).
   write_basic_package_version_file(${PROJECT_BINARY_DIR}/InHouseROSConfigVersion.cmake
-    COMPATIBILITY SameMinorVersion)
+    COMPATIBILITY SameMajorVersion)
   install(FILES
     ${PROJECT_BINARY_DIR}/InHouseROSConfig.cmake
     ${PROJECT_BINARY_DIR}/InHouseROSConfigVersion.cmake

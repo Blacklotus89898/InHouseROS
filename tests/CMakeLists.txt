@@ -3,6 +3,7 @@ include(GoogleTest)
 # Core middleware tests
 add_executable(ihrs_core_tests
     core/test_broker.cpp
+    core/test_version.cpp
     core/test_executor.cpp
     core/test_event_source.cpp
     core/test_context_timers.cpp
@@ -12,7 +13,8 @@ add_executable(ihrs_core_tests
 target_link_libraries(ihrs_core_tests PRIVATE ihrs::core GTest::gtest_main)
 add_executable(log_writer core/log_writer.cpp)
 target_link_libraries(log_writer PRIVATE ihrs::core)
-target_compile_definitions(ihrs_core_tests PRIVATE LOG_WRITER="$<TARGET_FILE:log_writer>")
+target_compile_definitions(ihrs_core_tests PRIVATE LOG_WRITER="$<TARGET_FILE:log_writer>"
+    IHRS_EXPECTED_VERSION="${PROJECT_VERSION}")
 add_dependencies(ihrs_core_tests log_writer)
 gtest_discover_tests(ihrs_core_tests TIMEOUT 60)
 # Again as on kernels before 5.16, which lack futex_waitv().
@@ -89,6 +91,7 @@ if(IHRS_INSTALL)
       "-DCXX_FLAGS=${CMAKE_CXX_FLAGS}"
       "-DBUILD_TYPE=${CMAKE_BUILD_TYPE}"
       "-DEXPECT_TOOL=${IHRS_BUILD_APPS}"
+      "-DVERSION=${PROJECT_VERSION}"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/install/run.cmake)
   set_tests_properties(Install.UsableFromAnotherProject PROPERTIES TIMEOUT 120)
 endif()

@@ -2,7 +2,8 @@
 cmake_minimum_required(VERSION 3.21)
 project(UsesInHouseROS LANGUAGES CXX)
 
-find_package(InHouseROS REQUIRED)
+# run.cmake asks for <major>.0: any later minor of the same major must do.
+find_package(InHouseROS ${WANT_VERSION} REQUIRED)
 
 # Our warning flags are our business, not our users'.
 foreach(lib core ipc transport bridge algo)
