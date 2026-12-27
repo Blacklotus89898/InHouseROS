@@ -29,11 +29,11 @@ The only list of planned work. Decisions are in [`adr/`](adr/README.md).
 
 ## Next, in order
 
-1. [ ] **v1.0** once the public API is stable. The review is done
+1. [x] **v1.0** once the public API is stable: released as v1.0.0. Changes before it
    ([design](design/v1-api.md), PRs #64–#66): transport names and byte callbacks, `Codec<T>`
    gone ([ADR 0030](adr/0030-copyable-payloads.md)), PascalCase log levels, one way to the
    default broker, `ihrs/version.hpp`, and what 1.0 keeps stable
-   ([ADR 0031](adr/0031-what-1-0-keeps-stable.md)). The release itself is next.
+   ([ADR 0031](adr/0031-what-1-0-keeps-stable.md)).
 
 ## Later: the demo robot
 
