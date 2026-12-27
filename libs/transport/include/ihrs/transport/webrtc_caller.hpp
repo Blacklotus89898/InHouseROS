@@ -13,6 +13,7 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 
+/// Experimental: not built in CI and not covered by the 1.0 promise (docs/adr/0031).
 namespace ihrs::transport {
 
 class WebRTCCaller {

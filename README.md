@@ -139,8 +139,12 @@ flowchart TD
 
 ## Status
 
-Pre-1.0: the API can change between releases. The [roadmap](docs/roadmap.md) lists what
-is next and the known gaps.
+From 1.0, `ihrs::core`, `ihrs::ipc`, `ihrs::transport`, `ihrs::bridge`, the `ihrs` tool,
+launch files and the formats between programs change only in a new major version
+([ADR 0031](docs/adr/0031-what-1-0-keeps-stable.md)); `find_package(InHouseROS 1.0)` accepts
+any later 1.x. `ihrs::algo` and the WebRTC classes are experimental and may change in a minor
+version. `ihrs/version.hpp` gives the version a program was built with. The
+[roadmap](docs/roadmap.md) lists what is next and the known gaps.
 
 ## Contributing
 

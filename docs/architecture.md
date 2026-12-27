@@ -342,9 +342,14 @@ a free port chosen by the OS and reports it through `port()`; the tests rely on 
 they never collide with a port already in use.
 
 Optional transports (ZeroMQ, MQTT, WebRTC) are compiled only when their
-dependencies are found; see the [guide](guides/optional-transports.md).
+dependencies are found; see the [guide](guides/optional-transports.md). The WebRTC classes
+are experimental: not built in CI, and not covered by the 1.0 promise
+([ADR 0031](adr/0031-what-1-0-keeps-stable.md)).
 
 ## 6. Algorithm library (`ihrs::algo`)
+
+Experimental: not covered by the 1.0 promise ([ADR 0031](adr/0031-what-1-0-keeps-stable.md)),
+so it may change in a minor version.
 
 Domain modules follow the sense-think-act loop and depend only on Eigen
 (header-only) plus the standard library. `cmake --install` puts the Eigen headers the

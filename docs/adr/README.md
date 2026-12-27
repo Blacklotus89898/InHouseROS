@@ -36,6 +36,7 @@ change a decision, write a new ADR and mark the old one superseded.
 | [0028](0028-launch-files.md) | Start a robot's programs from a launch file with `ihrs launch` | Accepted |
 | [0029](0029-logging.md) | Log through `ihrs::core::log`, one line per message on stderr | Accepted |
 | [0030](0030-copyable-payloads.md) | Let in-process topics carry any copyable type, and drop `Codec<T>` | Accepted |
+| [0031](0031-what-1-0-keeps-stable.md) | Keep the messaging libraries, the tool and the formats stable from 1.0 | Accepted |
 
 ADRs 0004–0009 record decisions made in September 2026 and were written down
 later, so their dates are older than 0001–0003.
